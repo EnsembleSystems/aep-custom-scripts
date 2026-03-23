@@ -192,6 +192,7 @@ function extractPublisherId(href, logger) {
   return publisherId;
 }
 var UI_TEXT_PATTERNS = ["view all", "see all", "show more", "see more", "load more"];
+var PARTNER_LEVELS = ["platinum", "gold", "silver"];
 function getPublisherNameFromLink(link) {
   const text = (link.textContent || "").trim();
   if (!text) return "";
@@ -218,6 +219,31 @@ function extractPublisherName(links, logger) {
     }
   }
   logger.log("No publisher name found in DOM");
+  return "";
+}
+function extractPartnerLevel(links, logger) {
+  for (let i = 0; i < links.length; i += 1) {
+    const img = links[i].querySelector("img");
+    if (img) {
+      const alt = (img.getAttribute("alt") || "").toLowerCase();
+      if (alt) {
+        const levelFromAlt = PARTNER_LEVELS.find((level) => alt.includes(level));
+        if (levelFromAlt) {
+          logger.log("Found partner level via alt text", levelFromAlt);
+          return levelFromAlt;
+        }
+      }
+      const src = (img.getAttribute("src") || "").toLowerCase();
+      if (src) {
+        const levelFromSrc = PARTNER_LEVELS.find((level) => src.includes(level));
+        if (levelFromSrc) {
+          logger.log("Found partner level via src URL", levelFromSrc);
+          return levelFromSrc;
+        }
+      }
+    }
+  }
+  logger.log("No partner level found in publisher links");
   return "";
 }
 function extractPublisherDataScript(testMode = false) {
@@ -248,9 +274,11 @@ function extractPublisherDataScript(testMode = false) {
         return null;
       }
       const description = extractPublisherName(links, logger);
+      const partnerLevel = extractPartnerLevel(links, logger);
       const publisherData = {
         publisherID: publisherId,
-        description
+        description,
+        partnerLevel
       };
       logger.log("Found valid publisher data", publisherData);
       return publisherData;

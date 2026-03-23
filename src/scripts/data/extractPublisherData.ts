@@ -1,7 +1,7 @@
 /**
  * Publisher Data Extractor for Adobe Experience Platform (AEP)
  *
- * Extracts publisher ID and name by parsing DOM links.
+ * Extracts publisher ID, name, and partner level by parsing DOM links.
  * Looks for <a> tags with href starting with "/publisher/"
  * Returns an object matching the publisherData XDM schema.
  */
@@ -37,6 +37,9 @@ function extractPublisherId(href: string, logger: Logger): string | null {
 
 // Generic UI text patterns that are not publisher names
 const UI_TEXT_PATTERNS = ['view all', 'see all', 'show more', 'see more', 'load more'];
+
+// Known partner tier levels (ordered by precedence)
+const PARTNER_LEVELS = ['platinum', 'gold', 'silver'];
 
 /**
  * Checks if link text is a publisher name vs generic UI text (e.g. "View all").
@@ -84,6 +87,42 @@ function extractPublisherName(links: NodeListOf<HTMLAnchorElement>, logger: Logg
 }
 
 /**
+ * Extracts partner level from a badge image inside publisher links.
+ * Scans all publisher links for an img with a recognizable partner badge.
+ * Strategy 1: Parse img alt text (e.g., "Gold Digital Experience Partner" → "gold")
+ * Strategy 2: Parse img src URL (e.g., "partner-badges/gold-v2.svg" → "gold")
+ */
+function extractPartnerLevel(links: NodeListOf<HTMLAnchorElement>, logger: Logger): string {
+  for (let i = 0; i < links.length; i += 1) {
+    const img = links[i].querySelector<HTMLImageElement>('img');
+    if (img) {
+      // Strategy 1: alt text
+      const alt = (img.getAttribute('alt') || '').toLowerCase();
+      if (alt) {
+        const levelFromAlt = PARTNER_LEVELS.find((level) => alt.includes(level));
+        if (levelFromAlt) {
+          logger.log('Found partner level via alt text', levelFromAlt);
+          return levelFromAlt;
+        }
+      }
+
+      // Strategy 2: src URL filename
+      const src = (img.getAttribute('src') || '').toLowerCase();
+      if (src) {
+        const levelFromSrc = PARTNER_LEVELS.find((level) => src.includes(level));
+        if (levelFromSrc) {
+          logger.log('Found partner level via src URL', levelFromSrc);
+          return levelFromSrc;
+        }
+      }
+    }
+  }
+
+  logger.log('No partner level found in publisher links');
+  return '';
+}
+
+/**
  * Main entry point for the publisher data extractor
  * @param testMode - Set to true for console testing, false for AEP deployment
  */
@@ -121,9 +160,11 @@ export function extractPublisherDataScript(testMode: boolean = false): Publisher
       }
 
       const description = extractPublisherName(links, logger);
+      const partnerLevel = extractPartnerLevel(links, logger);
       const publisherData: PublisherData = {
         publisherID: publisherId,
         description,
+        partnerLevel,
       };
       logger.log('Found valid publisher data', publisherData);
       return publisherData;

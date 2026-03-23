@@ -67,6 +67,7 @@ export interface ImsData {
 export interface PublisherData {
   publisherID: string;
   description: string;
+  partnerLevel: string;
 }
 
 /**
