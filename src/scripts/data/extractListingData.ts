@@ -1,0 +1,252 @@
+/**
+ * Listing Data Extractor for Adobe Experience Platform (AEP)
+ *
+ * Extracts listing metadata from listing detail pages by parsing DOM elements.
+ * Targets the meta information list (ul[aria-label="meta information"]) and
+ * product sections (h4 headings with sibling p elements).
+ * Returns an object matching the ListingData type.
+ */
+
+import { executeScript } from '../../utils/script.js';
+import { getTextContent } from '../../utils/dom.js';
+import type { Logger } from '../../utils/logger.js';
+import type { ListingData } from '../../types/index.js';
+
+// Text prefixes used to identify menu item types
+const DATE_PREFIX = 'Published:';
+const VERSION_PREFIX = 'Version';
+
+// Selectors
+const META_LIST_SELECTOR = 'ul[aria-label="meta information"]';
+const MENU_ITEM_LABEL_SELECTOR = '.spectrum-Menu-itemLabel';
+
+/**
+ * Extracts product list text from the <p> sibling following an <h4> with the given heading.
+ * Handles pages with "Required" only, "Optional" only, or both.
+ */
+function extractProductsByHeading(heading: string, logger: Logger): string {
+  const headings = document.querySelectorAll<HTMLElement>('h4');
+
+  for (let i = 0; i < headings.length; i += 1) {
+    if (headings[i].textContent?.trim() === heading) {
+      const sibling = headings[i].nextElementSibling;
+      if (sibling && sibling.tagName === 'P') {
+        const text = getTextContent(sibling);
+        logger.log(`Found ${heading} products`, text);
+        return text;
+      }
+    }
+  }
+
+  logger.log(`No ${heading} products section found`);
+  return '';
+}
+
+/**
+ * Extracts optional products using data-testid first, then heading fallback.
+ */
+function extractOptionalProducts(logger: Logger): string {
+  // Strategy 1: data-testid
+  const byTestId = document.querySelector<HTMLElement>('[data-testid="supportedProduct-display"]');
+  if (byTestId) {
+    const text = getTextContent(byTestId);
+    if (text) {
+      logger.log('Found optional products via data-testid', text);
+      return text;
+    }
+  }
+
+  // Strategy 2: heading fallback
+  return extractProductsByHeading('Optional', logger);
+}
+
+/**
+ * Extracts required products via heading scan (no data-testid observed).
+ */
+function extractRequiredProducts(logger: Logger): string {
+  return extractProductsByHeading('Required', logger);
+}
+
+/**
+ * Gets all menu item label texts from the meta information list.
+ */
+function getMenuItemLabels(metaList: Element): string[] {
+  const labels = metaList.querySelectorAll<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
+  const texts: string[] = [];
+
+  for (let i = 0; i < labels.length; i += 1) {
+    const text = getTextContent(labels[i]);
+    if (text) {
+      texts.push(text);
+    }
+  }
+
+  return texts;
+}
+
+/**
+ * Extracts app type from the meta list via data-testid="abd-app".
+ * No text-based fallback — language labels are indistinguishable by text alone.
+ */
+function extractAppType(metaList: Element, logger: Logger): string {
+  const byTestId = metaList.querySelector<HTMLElement>('[data-testid="abd-app"]');
+  if (byTestId) {
+    const label = byTestId.querySelector<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
+    const text = getTextContent(label);
+    if (text) {
+      logger.log('Found app type via data-testid', text);
+      return text;
+    }
+  }
+
+  logger.log('No app type found');
+  return '';
+}
+
+/**
+ * Formats a raw date string (e.g. "Mar 15, 2025") to YYYY-MM-DD.
+ * Returns empty string if the date cannot be parsed.
+ */
+function formatDate(raw: string): string {
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) {
+    return '';
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Extracts published date from the meta list.
+ * Strategy 1: data-testid="date-display" label text
+ * Strategy 2: menu item starting with "Published:"
+ * Returns the date in YYYY-MM-DD format.
+ */
+function extractPublishedDate(metaList: Element, labels: string[], logger: Logger): string {
+  // Strategy 1: data-testid
+  const byTestId = metaList.querySelector<HTMLElement>('[data-testid="date-display"]');
+  if (byTestId) {
+    const label = byTestId.querySelector<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
+    const text = getTextContent(label);
+    if (text) {
+      const raw = text.replace(DATE_PREFIX, '').trim();
+      const date = formatDate(raw);
+      logger.log('Found published date via data-testid', date || raw);
+      return date || raw;
+    }
+  }
+
+  // Strategy 2: text scan
+  for (let i = 0; i < labels.length; i += 1) {
+    if (labels[i].startsWith(DATE_PREFIX)) {
+      const raw = labels[i].replace(DATE_PREFIX, '').trim();
+      const date = formatDate(raw);
+      logger.log('Found published date via text scan', date || raw);
+      return date || raw;
+    }
+  }
+
+  logger.log('No published date found');
+  return '';
+}
+
+/**
+ * Extracts version from the meta list.
+ * Strategy 1: data-testid="version-display" label text
+ * Strategy 2: menu item starting with "Version"
+ * Returns the version number only (strips "Version " prefix).
+ */
+function extractVersion(metaList: Element, labels: string[], logger: Logger): string {
+  // Strategy 1: data-testid
+  const byTestId = metaList.querySelector<HTMLElement>('[data-testid="version-display"]');
+  if (byTestId) {
+    const label = byTestId.querySelector<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
+    const text = getTextContent(label);
+    if (text) {
+      const version = text.replace(/^Version\s*/i, '').trim();
+      logger.log('Found version via data-testid', version);
+      return version;
+    }
+  }
+
+  // Strategy 2: text scan
+  for (let i = 0; i < labels.length; i += 1) {
+    if (labels[i].startsWith(VERSION_PREFIX)) {
+      const version = labels[i].replace(/^Version\s*/i, '').trim();
+      logger.log('Found version via text scan', version);
+      return version;
+    }
+  }
+
+  logger.log('No version found');
+  return '';
+}
+
+/**
+ * Extracts language from the meta list by DOM elimination.
+ * The language <li> is the one without a recognized data-testid (date-display, version-display, abd-app).
+ * Takes only the first language, trimming "and X more language(s)" suffix.
+ */
+function extractLanguages(metaList: Element, logger: Logger): string {
+  const items = metaList.querySelectorAll<HTMLElement>('li');
+
+  for (let i = 0; i < items.length; i += 1) {
+    const testId = items[i].getAttribute('data-testid') || '';
+    if (testId !== 'date-display' && testId !== 'version-display' && testId !== 'abd-app') {
+      const label = items[i].querySelector<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
+      const text = getTextContent(label);
+      if (text) {
+        const language = text.replace(/\s+and\s+\d+\s+more\s+languages?/i, '').trim();
+        logger.log('Found language', language);
+        return language;
+      }
+    }
+  }
+
+  logger.log('No languages found');
+  return '';
+}
+
+/**
+ * Main entry point for the listing data extractor
+ * @param testMode - Set to true for console testing, false for AEP deployment
+ */
+export function extractListingDataScript(testMode: boolean = false): ListingData | null {
+  return executeScript(
+    {
+      scriptName: 'Listing Data',
+      testMode,
+      testHeaderTitle: 'LISTING DATA EXTRACTOR - TEST MODE',
+      onError: (error, logger) => {
+        logger.error('Unexpected error extracting listing data:', error);
+        return null;
+      },
+    },
+    (logger) => {
+      const metaList = document.querySelector<HTMLElement>(META_LIST_SELECTOR);
+
+      if (!metaList) {
+        logger.log('No meta information list found — not a listing detail page');
+        return null;
+      }
+
+      logger.log('Found meta information list');
+      const labels = getMenuItemLabels(metaList);
+      logger.log(`Found ${labels.length} menu item labels`, labels);
+
+      const listingData: ListingData = {
+        requiredProducts: extractRequiredProducts(logger),
+        optionalProducts: extractOptionalProducts(logger),
+        appType: extractAppType(metaList, logger),
+        publishedDate: extractPublishedDate(metaList, labels, logger),
+        version: extractVersion(metaList, labels, logger),
+        language: extractLanguages(metaList, logger),
+      };
+
+      logger.log('Extracted listing data', listingData);
+      return listingData;
+    }
+  );
+}

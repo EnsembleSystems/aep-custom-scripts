@@ -71,6 +71,19 @@ export interface PublisherData {
 }
 
 /**
+ * Listing metadata extracted from listing detail pages
+ * Used by extractListingData
+ */
+export interface ListingData {
+  requiredProducts: string;
+  optionalProducts: string;
+  appType: string;
+  publishedDate: string;
+  version: string;
+  language: string;
+}
+
+/**
  * Content object passed to Launch's before event send / click filter callbacks.
  * Used by events utils, customDataCollectionOnFilterClickCallback, and
  * customDataCollectionOnBeforeEventSend.
