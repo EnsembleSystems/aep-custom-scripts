@@ -640,6 +640,26 @@ function extractPartnerLevel(links, logger) {
       }
     }
   }
+  for (let i = 0; i < links.length; i += 1) {
+    const card = links[i].closest('[role="region"]');
+    if (card) {
+      const imgs = card.querySelectorAll("img");
+      for (let j = 0; j < imgs.length; j += 1) {
+        const alt = (imgs[j].getAttribute("alt") || "").toLowerCase();
+        const levelFromAlt = PARTNER_LEVELS.find((level) => alt.includes(level));
+        if (levelFromAlt) {
+          logger.log("Found partner level via card ancestor img alt text", levelFromAlt);
+          return levelFromAlt;
+        }
+        const src = (imgs[j].getAttribute("src") || "").toLowerCase();
+        const levelFromSrc = PARTNER_LEVELS.find((level) => src.includes(level));
+        if (levelFromSrc) {
+          logger.log("Found partner level via card ancestor img src", levelFromSrc);
+          return levelFromSrc;
+        }
+      }
+    }
+  }
   logger.log("No partner level found in publisher links");
   return "";
 }
