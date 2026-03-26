@@ -153,6 +153,10 @@ declare global {
       publisherMonitorTimeout?: ReturnType<typeof setTimeout>;
       /** Publisher name detected by the observer */
       publisherName?: string;
+      /** Full publisher data stored after spaPublisherNameMonitor fires */
+      publisherData?: PublisherData | null;
+      /** URL at time publisherMonitorHooked was set — used to detect SPA navigation */
+      publisherMonitorUrl?: string;
       /** Debounce timer for publisher name tracking */
       publisherNameTimer?: ReturnType<typeof setTimeout>;
       /** Last tracked publisher name key for deduplication */
