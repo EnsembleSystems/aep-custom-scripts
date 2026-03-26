@@ -596,14 +596,16 @@ function getPublisherNameFromLink(link) {
   if (UI_TEXT_PATTERNS.includes(text.toLowerCase())) return "";
   return text;
 }
-function extractPublisherName(links, logger) {
+function extractPublisherName(links, logger, root) {
   var _a, _b;
-  const byTestId = document.querySelector('[data-testid="publisherName-display"]');
+  const byTestId = (root != null ? root : document).querySelector(
+    '[data-testid="publisherName-display"]'
+  );
   if ((_a = byTestId == null ? void 0 : byTestId.textContent) == null ? void 0 : _a.trim()) {
     logger.log("Found publisher name via data-testid", byTestId.textContent.trim());
     return byTestId.textContent.trim();
   }
-  const byLaunchId = document.querySelector('[data-launchid="Publisher"]');
+  const byLaunchId = (root != null ? root : document).querySelector('[data-launchid="Publisher"]');
   if ((_b = byLaunchId == null ? void 0 : byLaunchId.textContent) == null ? void 0 : _b.trim()) {
     logger.log("Found publisher name via data-launchid", byLaunchId.textContent.trim());
     return byLaunchId.textContent.trim();
@@ -663,7 +665,7 @@ function extractPartnerLevel(links, logger) {
   logger.log("No partner level found in publisher links");
   return "";
 }
-function extractPublisherDataScript(testMode = false) {
+function extractPublisherDataScript(root, testMode = false) {
   return executeScript(
     {
       scriptName: "Publisher Data",
@@ -676,7 +678,9 @@ function extractPublisherDataScript(testMode = false) {
     },
     (logger) => {
       logger.log("Searching for publisher links in DOM");
-      const links = document.querySelectorAll('a[href^="/publisher/"]');
+      const links = (root != null ? root : document).querySelectorAll(
+        'a[href^="/publisher/"]'
+      );
       logger.log(`Found ${links.length} publisher links`);
       let publisherId = null;
       for (let i = 0; i < links.length; i += 1) {
@@ -690,7 +694,7 @@ function extractPublisherDataScript(testMode = false) {
         logger.log("No valid publisher link found in DOM");
         return null;
       }
-      const description = extractPublisherName(links, logger);
+      const description = extractPublisherName(links, logger, root);
       const partnerLevel = extractPartnerLevel(links, logger);
       const publisherData = {
         publisherID: publisherId,
@@ -967,7 +971,7 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       }
     },
     (logger) => {
-      var _a;
+      var _a, _b, _c;
       logEventInfo(event, logger);
       const pageName = document.title;
       logger.log("Extracted page name", pageName);
@@ -982,8 +986,9 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       logger.log("Extracted IMS data from localStorage", imsData);
       const partnerData = extractPartnerDataScript(testMode, cookieKeys);
       logger.log("Extracted partner data from cookie", partnerData);
-      const publisherData = extractPublisherDataScript(testMode);
-      logger.log("Extracted publisher data from localStorage", publisherData);
+      const cardRoot = event ? (_c = (_b = event.target) == null ? void 0 : _b.closest('[role="region"]')) != null ? _c : void 0 : void 0;
+      const publisherData = extractPublisherDataScript(cardRoot, testMode);
+      logger.log("Extracted publisher data", publisherData);
       const cardCollection = extractCardCollectionFromEvent(event, logger);
       const linkClickLabel = extractLinkDaaLl(event, logger);
       if (linkClickLabel) {

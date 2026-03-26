@@ -543,9 +543,13 @@ export default function customDataCollectionOnBeforeEventSendScript(
       const partnerData = extractPartnerDataScript(testMode, cookieKeys);
       logger.log('Extracted partner data from cookie', partnerData);
 
-      // Extract publisher data from localStorage
-      const publisherData = extractPublisherDataScript(testMode);
-      logger.log('Extracted publisher data from localStorage', publisherData);
+      // Extract publisher data — scope to clicked card if available (listing page),
+      // fall back to global scan (detail page has only one publisher)
+      const cardRoot = event
+        ? ((event.target as Element)?.closest('[role="region"]') ?? undefined)
+        : undefined;
+      const publisherData = extractPublisherDataScript(cardRoot, testMode);
+      logger.log('Extracted publisher data', publisherData);
 
       // Extract card collection context from event if available
       const cardCollection = extractCardCollectionFromEvent(event, logger);

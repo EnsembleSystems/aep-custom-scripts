@@ -58,16 +58,22 @@ function getPublisherNameFromLink(link: HTMLAnchorElement): string {
  * 2. data-launchid="Publisher"
  * 3. Scan publisher links for one with a real name (not "View all" etc.)
  */
-function extractPublisherName(links: NodeListOf<HTMLAnchorElement>, logger: Logger): string {
+function extractPublisherName(
+  links: NodeListOf<HTMLAnchorElement>,
+  logger: Logger,
+  root?: Element
+): string {
   // Strategy 1: data-testid
-  const byTestId = document.querySelector<HTMLElement>('[data-testid="publisherName-display"]');
+  const byTestId = (root ?? document).querySelector<HTMLElement>(
+    '[data-testid="publisherName-display"]'
+  );
   if (byTestId?.textContent?.trim()) {
     logger.log('Found publisher name via data-testid', byTestId.textContent.trim());
     return byTestId.textContent.trim();
   }
 
   // Strategy 2: data-launchid
-  const byLaunchId = document.querySelector<HTMLElement>('[data-launchid="Publisher"]');
+  const byLaunchId = (root ?? document).querySelector<HTMLElement>('[data-launchid="Publisher"]');
   if (byLaunchId?.textContent?.trim()) {
     logger.log('Found publisher name via data-launchid', byLaunchId.textContent.trim());
     return byLaunchId.textContent.trim();
@@ -149,7 +155,10 @@ function extractPartnerLevel(links: NodeListOf<HTMLAnchorElement>, logger: Logge
  * Main entry point for the publisher data extractor
  * @param testMode - Set to true for console testing, false for AEP deployment
  */
-export function extractPublisherDataScript(testMode: boolean = false): PublisherData | null {
+export function extractPublisherDataScript(
+  root?: Element,
+  testMode: boolean = false
+): PublisherData | null {
   return executeScript(
     {
       scriptName: 'Publisher Data',
@@ -163,7 +172,9 @@ export function extractPublisherDataScript(testMode: boolean = false): Publisher
     (logger) => {
       logger.log('Searching for publisher links in DOM');
 
-      const links = document.querySelectorAll<HTMLAnchorElement>('a[href^="/publisher/"]');
+      const links = (root ?? document).querySelectorAll<HTMLAnchorElement>(
+        'a[href^="/publisher/"]'
+      );
       logger.log(`Found ${links.length} publisher links`);
 
       let publisherId: string | null = null;
@@ -182,7 +193,7 @@ export function extractPublisherDataScript(testMode: boolean = false): Publisher
         return null;
       }
 
-      const description = extractPublisherName(links, logger);
+      const description = extractPublisherName(links, logger, root);
       const partnerLevel = extractPartnerLevel(links, logger);
       const publisherData: PublisherData = {
         publisherID: publisherId,

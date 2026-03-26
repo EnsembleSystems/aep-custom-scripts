@@ -25,6 +25,7 @@ import {
   isValidPublisherName,
 } from '../../utils/spaPublisherConfig.js';
 import { getPartnerStateByKey, setPartnerStateByKey } from '../../utils/globalState.js';
+import { extractPublisherDataScript } from '../data/extractPublisherData.js';
 
 // ============================================================================
 // ELEMENT CONFIG
@@ -41,6 +42,10 @@ const PUBLISHER_MONITOR_CONFIG: ElementMonitorConfig = {
   isValidValue: isValidPublisherName,
   timeout: PUBLISHER_MONITOR_TIMEOUT_MS,
   disconnectAfterFirst: true,
+  onEmit: () => {
+    const publisherData = extractPublisherDataScript();
+    setPartnerStateByKey('publisherData', publisherData);
+  },
 };
 
 // ============================================================================
@@ -89,6 +94,19 @@ export function spaPublisherNameMonitorScript(
       },
     },
     (logger) => {
+      // Reset stale monitor state when the SPA has navigated to a new URL
+      const storedUrl = getPartnerStateByKey('publisherMonitorUrl') as string | undefined;
+      if (storedUrl !== undefined && storedUrl !== window.location.href) {
+        logger.log('URL changed — resetting publisher monitor state', {
+          from: storedUrl,
+          to: window.location.href,
+        });
+        setPartnerStateByKey(PUBLISHER_MONITOR_CONFIG.hookKey, undefined);
+        setPartnerStateByKey(PUBLISHER_MONITOR_CONFIG.stateKey, undefined);
+        setPartnerStateByKey('publisherMonitorUrl', undefined);
+        setPartnerStateByKey('publisherData', undefined);
+      }
+
       if (getPartnerStateByKey(PUBLISHER_MONITOR_CONFIG.hookKey)) {
         logger.log('Publisher name observer already installed');
         return {
@@ -102,6 +120,7 @@ export function spaPublisherNameMonitorScript(
 
       if (result.success) {
         setPartnerStateByKey(PUBLISHER_MONITOR_CONFIG.hookKey, true);
+        setPartnerStateByKey('publisherMonitorUrl', window.location.href);
       }
 
       return {

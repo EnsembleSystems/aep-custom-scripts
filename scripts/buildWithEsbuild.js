@@ -107,6 +107,7 @@ function determineFunctionCall(bundledCode, mainFunctionName) {
   const signature = functionSignatureMatch[0];
   const hasContent = signature.includes('content');
   const hasEvent = signature.includes('event');
+  const hasRoot = signature.includes('root');
 
   if (hasContent && hasEvent) {
     // Function has both content and event parameters (e.g., customDataCollectionOnFilterClickCallback)
@@ -123,7 +124,12 @@ function determineFunctionCall(bundledCode, mainFunctionName) {
     return `${mainFunctionName}(content, TEST_MODE)`;
   }
 
-  // No content or event parameter
+  if (hasRoot) {
+    // Function has root as first param (ESLint default-param-last requires optional root before testMode)
+    return `${mainFunctionName}(undefined, TEST_MODE)`;
+  }
+
+  // No content, event, or root parameter
   return `${mainFunctionName}(TEST_MODE)`;
 }
 
