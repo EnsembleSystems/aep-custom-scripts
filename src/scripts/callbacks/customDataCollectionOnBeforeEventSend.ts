@@ -35,6 +35,11 @@ import { DEFAULT_COOKIE_KEYS, ATTENDEE_STORAGE_KEY } from '../../utils/constants
 import { isHostnameMatch } from '../../utils/url';
 import { extractImsDataScript } from '../data/extractImsData';
 import { extractPublisherDataScript } from '../data/extractPublisherData';
+import {
+  extractListingDataScript,
+  extractAppIdFromPath,
+  getListingDataFromCache,
+} from '../data/extractListingData';
 
 // Constants for card metadata extraction
 const SELECTORS = {
@@ -528,10 +533,37 @@ export default function customDataCollectionOnBeforeEventSendScript(
         setNestedValue(content, 'xdm.web.webPageDetails.viewName', pageName, true);
       }
 
+      // Scope DOM queries to clicked card if available (listing page),
+      // fall back to global scan (detail page has only one publisher)
+      const cardRoot = event
+        ? ((event.target as Element)?.closest('[role="region"]') ?? undefined)
+        : undefined;
+
+      // Resolve app ID for listing data lookup:
+      // - Link clicks: extract from the clicked link's href (destination page)
+      // - Page views: extract from the current page URL
+      const isLink = createElementMatcher('a');
+      const clickedLink = event ? findInComposedPath(event, isLink) : null;
+      const appPath = clickedLink ? getAttribute(clickedLink, 'href') : window.location.pathname;
+      const appId = extractAppIdFromPath(appPath);
+      logger.log('Resolved app ID for listing data', { appId, appPath });
+
+      // Extract listing data: API cache first (covers browse → detail clicks),
+      // DOM extraction fallback (covers detail page reloads when cache is empty)
+      const listingData =
+        getListingDataFromCache(appId, logger) ?? extractListingDataScript(undefined, testMode);
+      logger.log('Extracted listing data', listingData);
+
       // Skip page view events for partner data enrichment
       if (
         !shouldProcessEventType(content.xdm?.eventType, ['web.webpagedetails.pageViews'], logger)
       ) {
+        setNestedValue(
+          content,
+          'xdm._adobepartners',
+          mergeNonNull(conditionalProperties(listingData !== null, { listingData })),
+          true
+        );
         return content;
       }
 
@@ -543,11 +575,6 @@ export default function customDataCollectionOnBeforeEventSendScript(
       const partnerData = extractPartnerDataScript(testMode, cookieKeys);
       logger.log('Extracted partner data from cookie', partnerData);
 
-      // Extract publisher data — scope to clicked card if available (listing page),
-      // fall back to global scan (detail page has only one publisher)
-      const cardRoot = event
-        ? ((event.target as Element)?.closest('[role="region"]') ?? undefined)
-        : undefined;
       const publisherData = extractPublisherDataScript(cardRoot, testMode);
       logger.log('Extracted publisher data', publisherData);
 
@@ -584,7 +611,8 @@ export default function customDataCollectionOnBeforeEventSendScript(
           conditionalProperties(attendeeData !== null, { attendeeData }),
           conditionalProperties(publisherData !== null, {
             publisherData: publisherData as unknown as Record<string, never>,
-          })
+          }),
+          conditionalProperties(listingData !== null, { listingData })
         ),
         true
       );

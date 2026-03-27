@@ -707,6 +707,201 @@ function extractPublisherDataScript(root, testMode = false) {
   );
 }
 
+// src/utils/globalState.ts
+function getPartnerState(key) {
+  var _a;
+  return (_a = window._adobePartners) == null ? void 0 : _a[key];
+}
+
+// src/scripts/data/extractListingData.ts
+var DATE_PREFIX = "Published:";
+var VERSION_PREFIX = "Version";
+var META_LIST_SELECTOR = 'ul[aria-label="meta information"]';
+var MENU_ITEM_LABEL_SELECTOR = ".spectrum-Menu-itemLabel";
+function extractProductsByHeading(heading, logger, root) {
+  var _a;
+  const headings = (root != null ? root : document).querySelectorAll("h4");
+  for (let i = 0; i < headings.length; i += 1) {
+    if (((_a = headings[i].textContent) == null ? void 0 : _a.trim()) === heading) {
+      const sibling = headings[i].nextElementSibling;
+      if (sibling && sibling.tagName === "P") {
+        const text = getTextContent(sibling);
+        logger.log(`Found ${heading} products`, text);
+        return text;
+      }
+    }
+  }
+  logger.log(`No ${heading} products section found`);
+  return "";
+}
+function extractOptionalProducts(logger, root) {
+  const byTestId = (root != null ? root : document).querySelector(
+    '[data-testid="supportedProduct-display"]'
+  );
+  if (byTestId) {
+    const text = getTextContent(byTestId);
+    if (text) {
+      logger.log("Found optional products via data-testid", text);
+      return text;
+    }
+  }
+  return extractProductsByHeading("Optional", logger, root);
+}
+function extractRequiredProducts(logger, root) {
+  return extractProductsByHeading("Required", logger, root);
+}
+function getMenuItemLabels(metaList) {
+  const labels = metaList.querySelectorAll(MENU_ITEM_LABEL_SELECTOR);
+  const texts = [];
+  for (let i = 0; i < labels.length; i += 1) {
+    const text = getTextContent(labels[i]);
+    if (text) {
+      texts.push(text);
+    }
+  }
+  return texts;
+}
+function extractAppType(metaList, logger) {
+  const byTestId = metaList.querySelector('[data-testid="abd-app"]');
+  if (byTestId) {
+    const label = byTestId.querySelector(MENU_ITEM_LABEL_SELECTOR);
+    const text = getTextContent(label);
+    if (text) {
+      logger.log("Found app type via data-testid", text);
+      return text;
+    }
+  }
+  logger.log("No app type found");
+  return "";
+}
+function formatDate(raw) {
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) {
+    return "";
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+function extractPublishedDate(metaList, labels, logger) {
+  const byTestId = metaList.querySelector('[data-testid="date-display"]');
+  if (byTestId) {
+    const label = byTestId.querySelector(MENU_ITEM_LABEL_SELECTOR);
+    const text = getTextContent(label);
+    if (text) {
+      const raw = text.replace(DATE_PREFIX, "").trim();
+      const date = formatDate(raw);
+      logger.log("Found published date via data-testid", date || raw);
+      return date || raw;
+    }
+  }
+  for (let i = 0; i < labels.length; i += 1) {
+    if (labels[i].startsWith(DATE_PREFIX)) {
+      const raw = labels[i].replace(DATE_PREFIX, "").trim();
+      const date = formatDate(raw);
+      logger.log("Found published date via text scan", date || raw);
+      return date || raw;
+    }
+  }
+  logger.log("No published date found");
+  return "";
+}
+function extractVersion(metaList, labels, logger) {
+  const byTestId = metaList.querySelector('[data-testid="version-display"]');
+  if (byTestId) {
+    const label = byTestId.querySelector(MENU_ITEM_LABEL_SELECTOR);
+    const text = getTextContent(label);
+    if (text) {
+      const version = text.replace(/^Version\s*/i, "").trim();
+      logger.log("Found version via data-testid", version);
+      return version;
+    }
+  }
+  for (let i = 0; i < labels.length; i += 1) {
+    if (labels[i].startsWith(VERSION_PREFIX)) {
+      const version = labels[i].replace(/^Version\s*/i, "").trim();
+      logger.log("Found version via text scan", version);
+      return version;
+    }
+  }
+  logger.log("No version found");
+  return "";
+}
+function extractLanguages(metaList, logger) {
+  const items = metaList.querySelectorAll("li");
+  for (let i = 0; i < items.length; i += 1) {
+    const testId = items[i].getAttribute("data-testid") || "";
+    if (testId !== "date-display" && testId !== "version-display" && testId !== "abd-app") {
+      const label = items[i].querySelector(MENU_ITEM_LABEL_SELECTOR);
+      const text = getTextContent(label);
+      if (text) {
+        const language = text.replace(/\s+and\s+\d+\s+more\s+languages?/i, "").trim();
+        logger.log("Found language", language);
+        return language;
+      }
+    }
+  }
+  logger.log("No languages found");
+  return "";
+}
+var APP_ID_PATH_INDEX = 3;
+var APPS_PATH_PREFIX = "/apps/";
+function extractAppIdFromPath(path) {
+  if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
+  const segments = path.split("/");
+  return segments[APP_ID_PATH_INDEX] || null;
+}
+function getListingDataFromCache(appId, logger) {
+  if (!appId) return null;
+  const cache = getPartnerState("listingDataCache");
+  if (!cache) {
+    logger.log("No listing data cache available");
+    return null;
+  }
+  const cached = cache[appId];
+  if (!cached) {
+    logger.log(`No cached listing data for app ID: ${appId}`);
+    return null;
+  }
+  logger.log(`Found cached listing data for app ID: ${appId}`, cached);
+  return cached;
+}
+function extractListingDataFromDOM(logger, root) {
+  const metaList = (root != null ? root : document).querySelector(META_LIST_SELECTOR);
+  if (!metaList) {
+    logger.log("No meta information list found in DOM");
+    return null;
+  }
+  logger.log("Found meta information list in DOM");
+  const labels = getMenuItemLabels(metaList);
+  logger.log(`Found ${labels.length} menu item labels`, labels);
+  const listingData = {
+    requiredProducts: extractRequiredProducts(logger, root),
+    optionalProducts: extractOptionalProducts(logger, root),
+    appType: extractAppType(metaList, logger),
+    publishedDate: extractPublishedDate(metaList, labels, logger),
+    version: extractVersion(metaList, labels, logger),
+    language: extractLanguages(metaList, logger)
+  };
+  logger.log("Extracted listing data from DOM", listingData);
+  return listingData;
+}
+function extractListingDataScript(root, testMode = false) {
+  return executeScript(
+    {
+      scriptName: "Listing Data",
+      testMode,
+      testHeaderTitle: "LISTING DATA EXTRACTOR - TEST MODE",
+      onError: (error, logger) => {
+        logger.error("Unexpected error extracting listing data:", error);
+        return null;
+      }
+    },
+    (logger) => extractListingDataFromDOM(logger, root)
+  );
+}
+
 // src/scripts/callbacks/customDataCollectionOnBeforeEventSend.ts
 var SELECTORS = {
   CARD_TITLE: ".card-title",
@@ -971,7 +1166,7 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       }
     },
     (logger) => {
-      var _a, _b, _c;
+      var _a, _b, _c, _d;
       logEventInfo(event, logger);
       const pageName = document.title;
       logger.log("Extracted page name", pageName);
@@ -979,14 +1174,27 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
         setNestedValue(content, "xdm.web.webPageDetails.name", pageName, true);
         setNestedValue(content, "xdm.web.webPageDetails.viewName", pageName, true);
       }
-      if (!shouldProcessEventType((_a = content.xdm) == null ? void 0 : _a.eventType, ["web.webpagedetails.pageViews"], logger)) {
+      const cardRoot = event ? (_b = (_a = event.target) == null ? void 0 : _a.closest('[role="region"]')) != null ? _b : void 0 : void 0;
+      const isLink = createElementMatcher("a");
+      const clickedLink = event ? findInComposedPath(event, isLink) : null;
+      const appPath = clickedLink ? getAttribute(clickedLink, "href") : window.location.pathname;
+      const appId = extractAppIdFromPath(appPath);
+      logger.log("Resolved app ID for listing data", { appId, appPath });
+      const listingData = (_c = getListingDataFromCache(appId, logger)) != null ? _c : extractListingDataScript(void 0, testMode);
+      logger.log("Extracted listing data", listingData);
+      if (!shouldProcessEventType((_d = content.xdm) == null ? void 0 : _d.eventType, ["web.webpagedetails.pageViews"], logger)) {
+        setNestedValue(
+          content,
+          "xdm._adobepartners",
+          mergeNonNull(conditionalProperties(listingData !== null, { listingData })),
+          true
+        );
         return content;
       }
       const imsData = extractImsDataScript(testMode);
       logger.log("Extracted IMS data from localStorage", imsData);
       const partnerData = extractPartnerDataScript(testMode, cookieKeys);
       logger.log("Extracted partner data from cookie", partnerData);
-      const cardRoot = event ? (_c = (_b = event.target) == null ? void 0 : _b.closest('[role="region"]')) != null ? _c : void 0 : void 0;
       const publisherData = extractPublisherDataScript(cardRoot, testMode);
       logger.log("Extracted publisher data", publisherData);
       const cardCollection = extractCardCollectionFromEvent(event, logger);
@@ -1013,7 +1221,8 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
           conditionalProperties(attendeeData !== null, { attendeeData }),
           conditionalProperties(publisherData !== null, {
             publisherData
-          })
+          }),
+          conditionalProperties(listingData !== null, { listingData })
         ),
         true
       );

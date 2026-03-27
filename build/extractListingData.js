@@ -109,14 +109,20 @@ function getTextContent(element) {
   return ((_a = element.textContent) == null ? void 0 : _a.trim()) || "";
 }
 
+// src/utils/globalState.ts
+function getPartnerState(key) {
+  var _a;
+  return (_a = window._adobePartners) == null ? void 0 : _a[key];
+}
+
 // src/scripts/data/extractListingData.ts
 var DATE_PREFIX = "Published:";
 var VERSION_PREFIX = "Version";
 var META_LIST_SELECTOR = 'ul[aria-label="meta information"]';
 var MENU_ITEM_LABEL_SELECTOR = ".spectrum-Menu-itemLabel";
-function extractProductsByHeading(heading, logger) {
+function extractProductsByHeading(heading, logger, root) {
   var _a;
-  const headings = document.querySelectorAll("h4");
+  const headings = (root != null ? root : document).querySelectorAll("h4");
   for (let i = 0; i < headings.length; i += 1) {
     if (((_a = headings[i].textContent) == null ? void 0 : _a.trim()) === heading) {
       const sibling = headings[i].nextElementSibling;
@@ -130,8 +136,10 @@ function extractProductsByHeading(heading, logger) {
   logger.log(`No ${heading} products section found`);
   return "";
 }
-function extractOptionalProducts(logger) {
-  const byTestId = document.querySelector('[data-testid="supportedProduct-display"]');
+function extractOptionalProducts(logger, root) {
+  const byTestId = (root != null ? root : document).querySelector(
+    '[data-testid="supportedProduct-display"]'
+  );
   if (byTestId) {
     const text = getTextContent(byTestId);
     if (text) {
@@ -139,10 +147,10 @@ function extractOptionalProducts(logger) {
       return text;
     }
   }
-  return extractProductsByHeading("Optional", logger);
+  return extractProductsByHeading("Optional", logger, root);
 }
-function extractRequiredProducts(logger) {
-  return extractProductsByHeading("Required", logger);
+function extractRequiredProducts(logger, root) {
+  return extractProductsByHeading("Required", logger, root);
 }
 function getMenuItemLabels(metaList) {
   const labels = metaList.querySelectorAll(MENU_ITEM_LABEL_SELECTOR);
@@ -239,7 +247,49 @@ function extractLanguages(metaList, logger) {
   logger.log("No languages found");
   return "";
 }
-function extractListingDataScript(testMode = false) {
+var APP_ID_PATH_INDEX = 3;
+var APPS_PATH_PREFIX = "/apps/";
+function extractAppIdFromPath(path) {
+  if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
+  const segments = path.split("/");
+  return segments[APP_ID_PATH_INDEX] || null;
+}
+function getListingDataFromCache(appId, logger) {
+  if (!appId) return null;
+  const cache = getPartnerState("listingDataCache");
+  if (!cache) {
+    logger.log("No listing data cache available");
+    return null;
+  }
+  const cached = cache[appId];
+  if (!cached) {
+    logger.log(`No cached listing data for app ID: ${appId}`);
+    return null;
+  }
+  logger.log(`Found cached listing data for app ID: ${appId}`, cached);
+  return cached;
+}
+function extractListingDataFromDOM(logger, root) {
+  const metaList = (root != null ? root : document).querySelector(META_LIST_SELECTOR);
+  if (!metaList) {
+    logger.log("No meta information list found in DOM");
+    return null;
+  }
+  logger.log("Found meta information list in DOM");
+  const labels = getMenuItemLabels(metaList);
+  logger.log(`Found ${labels.length} menu item labels`, labels);
+  const listingData = {
+    requiredProducts: extractRequiredProducts(logger, root),
+    optionalProducts: extractOptionalProducts(logger, root),
+    appType: extractAppType(metaList, logger),
+    publishedDate: extractPublishedDate(metaList, labels, logger),
+    version: extractVersion(metaList, labels, logger),
+    language: extractLanguages(metaList, logger)
+  };
+  logger.log("Extracted listing data from DOM", listingData);
+  return listingData;
+}
+function extractListingDataScript(root, testMode = false) {
   return executeScript(
     {
       scriptName: "Listing Data",
@@ -250,28 +300,9 @@ function extractListingDataScript(testMode = false) {
         return null;
       }
     },
-    (logger) => {
-      const metaList = document.querySelector(META_LIST_SELECTOR);
-      if (!metaList) {
-        logger.log("No meta information list found \u2014 not a listing detail page");
-        return null;
-      }
-      logger.log("Found meta information list");
-      const labels = getMenuItemLabels(metaList);
-      logger.log(`Found ${labels.length} menu item labels`, labels);
-      const listingData = {
-        requiredProducts: extractRequiredProducts(logger),
-        optionalProducts: extractOptionalProducts(logger),
-        appType: extractAppType(metaList, logger),
-        publishedDate: extractPublishedDate(metaList, labels, logger),
-        version: extractVersion(metaList, labels, logger),
-        language: extractLanguages(metaList, logger)
-      };
-      logger.log("Extracted listing data", listingData);
-      return listingData;
-    }
+    (logger) => extractListingDataFromDOM(logger, root)
   );
 }
 
 
-return extractListingDataScript(TEST_MODE);
+return extractListingDataScript(undefined, TEST_MODE);

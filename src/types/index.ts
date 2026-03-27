@@ -84,6 +84,19 @@ export interface ListingData {
 }
 
 /**
+ * App listing from the appregistry API response.
+ * Used by listingDataApiInterceptor to cache listing data per app ID.
+ */
+export interface AppRegistryListing {
+  id: string;
+  appType?: string;
+  hostApps?: string[];
+  optionalProducts?: string[];
+  publishedDate?: string;
+  version?: string;
+}
+
+/**
  * Content object passed to Launch's before event send / click filter callbacks.
  * Used by events utils, customDataCollectionOnFilterClickCallback, and
  * customDataCollectionOnBeforeEventSend.
@@ -99,6 +112,7 @@ export interface LaunchEventContent {
       Checkout?: CheckoutData;
       eventData?: unknown;
       attendeeData?: unknown;
+      listingData?: unknown;
     };
     [key: string]: unknown;
   };
@@ -157,6 +171,13 @@ declare global {
       publisherData?: PublisherData | null;
       /** URL at time publisherMonitorHooked was set — used to detect SPA navigation */
       publisherMonitorUrl?: string;
+
+      // Listing data cache (populated by listingDataApiInterceptor)
+      /** Map of app ID → ListingData from intercepted appregistry API responses */
+      listingDataCache?: Record<string, ListingData>;
+      /** Flag to prevent duplicate fetch interceptor installation */
+      listingDataInterceptorHooked?: boolean;
+
       /** Debounce timer for publisher name tracking */
       publisherNameTimer?: ReturnType<typeof setTimeout>;
       /** Last tracked publisher name key for deduplication */
