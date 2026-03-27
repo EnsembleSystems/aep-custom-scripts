@@ -15,7 +15,8 @@
           "script": "extractPublisherData",
           "type": "data_element",
           "resourceId": "DE43127ec3238d4b1581c78fb08a534ebe",
-          "comment": "Data Element for extracting publisher data"
+          "comment": "Data Element for extracting publisher data",
+          "name": "publisherData"
         },
         {
           "script": "extractPartnerData",
@@ -110,7 +111,8 @@
           "type": "rule_action",
           "ruleId": "RL60b1a10286b3402990d966ffb669bc8a",
           "ruleComponentId": "RCb047344972bd4a68902a16930ab54025",
-          "comment": "Rule action to monitor publisher name"
+          "comment": "Rule action to monitor publisher name",
+          "name": "SPA | PublisherName - Monitor"
         },
         {
           "script": "spaPublisherNameTracker",
