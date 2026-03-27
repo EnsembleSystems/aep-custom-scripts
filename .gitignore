@@ -28,7 +28,7 @@ deploy-config.json
 *~
 .DS_Store
 .claude/
-.docs/
+docs/
 
 # OS files
 Thumbs.db
