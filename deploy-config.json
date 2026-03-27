@@ -122,6 +122,13 @@
           "comment": "Rule action to track publisher name"
         },
         {
+          "script": "extractListingData",
+          "type": "data_element",
+          "resourceId": "DEa65c5cc6e3aa49489f5002438b82c5b4",
+          "comment": "Data Element to extract listing data for AEP tracking",
+          "name": "listingData"
+        },
+        {
           "script": "aepTrackEventHandler",
           "type": "rule_action",
           "ruleId": "RL14d1c372a8ee4c5eb8fe404d2cf706f3",
