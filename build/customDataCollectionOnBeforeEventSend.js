@@ -262,6 +262,11 @@ function isArray(value) {
 var DEFAULT_COOKIE_KEYS = ["partner_data", "partner_info"];
 var ATTENDEE_STORAGE_KEY = "attendeaseMember";
 var EXCHANGE_SESSION_STORAGE_KEY = "adobeid_ims_profile/exchangeweb2/false/AdobeID,additional_info.ownerOrg,additional_info.projectedProductContext,additional_info.roles,adobeio.appregistry.read,adobeio_api,ee.GROUP_ADPEXG,gnav,isv-installation-service.read,isv-installation-service.write,openid,pps.read,read_organizations,service_principals.read,service_principals.write,unified_dev_portal";
+var DEVELOPER_SESSION_STORAGE_KEY = "adobeid_ims_profile/adp-dd-web/false/AdobeID,additional_info.projectedProductContext,additional_info.roles,adobeio.appregistry.read,adobeio_api,gnav,openid,read_organizations,read_pc.dma_bullseye,session,uds_read,uds_write";
+var IMS_PROFILE_SESSION_STORAGE_KEYS = [
+  EXCHANGE_SESSION_STORAGE_KEY,
+  DEVELOPER_SESSION_STORAGE_KEY
+];
 
 // src/utils/storage.ts
 function getStorageItem(key) {
@@ -322,7 +327,10 @@ function extractPartnerDataScript(testMode = false, cookieKeys = DEFAULT_COOKIE_
       }
     },
     (logger) => {
-      const sessionData = extractFromSessionStorage(EXCHANGE_SESSION_STORAGE_KEY, logger);
+      const sessionData = IMS_PROFILE_SESSION_STORAGE_KEYS.reduce(
+        (found, key) => found != null ? found : extractFromSessionStorage(key, logger),
+        null
+      );
       const mergedData = cookieKeys.reduce(
         (acc, key) => mergeNonNull(acc, extractFromCookie(key, logger)),
         mergeNonNull(sessionData)
@@ -1182,19 +1190,22 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       logger.log("Resolved app ID for listing data", { appId, appPath });
       const listingData = (_c = getListingDataFromCache(appId, logger)) != null ? _c : extractListingDataScript(void 0, testMode);
       logger.log("Extracted listing data", listingData);
+      const partnerData = extractPartnerDataScript(testMode, cookieKeys);
+      logger.log("Extracted partner data from cookie", partnerData);
       if (!shouldProcessEventType((_d = content.xdm) == null ? void 0 : _d.eventType, ["web.webpagedetails.pageViews"], logger)) {
         setNestedValue(
           content,
           "xdm._adobepartners",
-          mergeNonNull(conditionalProperties(listingData !== null, { listingData })),
+          mergeNonNull(
+            { partnerData },
+            conditionalProperties(listingData !== null, { listingData })
+          ),
           true
         );
         return content;
       }
       const imsData = extractImsDataScript(testMode);
       logger.log("Extracted IMS data from localStorage", imsData);
-      const partnerData = extractPartnerDataScript(testMode, cookieKeys);
-      logger.log("Extracted partner data from cookie", partnerData);
       const publisherData = extractPublisherDataScript(cardRoot, testMode);
       logger.log("Extracted publisher data", publisherData);
       const cardCollection = extractCardCollectionFromEvent(event, logger);

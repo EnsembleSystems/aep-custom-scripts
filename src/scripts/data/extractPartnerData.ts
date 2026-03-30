@@ -13,7 +13,7 @@ import { extractData, parseJsonObject } from '../../utils/extraction.js';
 import { getCookie, parseJsonCookie } from '../../utils/cookie.js';
 import removeProperties, { mergeNonNull, pickFields } from '../../utils/object.js';
 import { hasProperty } from '../../utils/validation.js';
-import { DEFAULT_COOKIE_KEYS, EXCHANGE_SESSION_STORAGE_KEY } from '../../utils/constants.js';
+import { DEFAULT_COOKIE_KEYS, IMS_PROFILE_SESSION_STORAGE_KEYS } from '../../utils/constants.js';
 import { getStorageItem } from '../../utils/storage.js';
 import type { Logger } from '../../utils/logger.js';
 
@@ -84,7 +84,11 @@ export function extractPartnerDataScript(
       },
     },
     (logger) => {
-      const sessionData = extractFromSessionStorage(EXCHANGE_SESSION_STORAGE_KEY, logger);
+      // Try each IMS profile session storage key, use the first match
+      const sessionData = IMS_PROFILE_SESSION_STORAGE_KEYS.reduce<Record<string, unknown> | null>(
+        (found, key) => found ?? extractFromSessionStorage(key, logger),
+        null
+      );
 
       const mergedData = cookieKeys.reduce(
         (acc, key) => mergeNonNull(acc, extractFromCookie(key, logger)),

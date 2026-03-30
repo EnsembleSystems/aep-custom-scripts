@@ -554,14 +554,21 @@ export default function customDataCollectionOnBeforeEventSendScript(
         getListingDataFromCache(appId, logger) ?? extractListingDataScript(undefined, testMode);
       logger.log('Extracted listing data', listingData);
 
-      // Skip page view events for partner data enrichment
+      // Extract partner data from cookies/session storage (needed for ALL event types)
+      const partnerData = extractPartnerDataScript(testMode, cookieKeys);
+      logger.log('Extracted partner data from cookie', partnerData);
+
+      // Skip page view events for click-specific enrichment
       if (
         !shouldProcessEventType(content.xdm?.eventType, ['web.webpagedetails.pageViews'], logger)
       ) {
         setNestedValue(
           content,
           'xdm._adobepartners',
-          mergeNonNull(conditionalProperties(listingData !== null, { listingData })),
+          mergeNonNull(
+            { partnerData: partnerData as Record<string, never> },
+            conditionalProperties(listingData !== null, { listingData })
+          ),
           true
         );
         return content;
@@ -570,10 +577,6 @@ export default function customDataCollectionOnBeforeEventSendScript(
       // Extract IMS data from localStorage
       const imsData = extractImsDataScript(testMode);
       logger.log('Extracted IMS data from localStorage', imsData);
-
-      // Extract partner data from cookies
-      const partnerData = extractPartnerDataScript(testMode, cookieKeys);
-      logger.log('Extracted partner data from cookie', partnerData);
 
       const publisherData = extractPublisherDataScript(cardRoot, testMode);
       logger.log('Extracted publisher data', publisherData);
