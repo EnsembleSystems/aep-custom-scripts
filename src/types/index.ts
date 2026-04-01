@@ -177,6 +177,12 @@ declare global {
       listingDataCache?: Record<string, ListingData>;
       /** Flag to prevent duplicate fetch interceptor installation */
       listingDataInterceptorHooked?: boolean;
+      /** Base URL of the appregistry API (e.g. https://appregistry-stage.adobe.io) */
+      listingDataApiBaseUrl?: string;
+      /** Request init (headers etc.) captured from the first intercepted appregistry request */
+      listingDataApiRequestInit?: RequestInit;
+      /** Flag to prevent duplicate hover prefetcher installation */
+      listingDataHoverPrefetcherHooked?: boolean;
 
       /** Debounce timer for publisher name tracking */
       publisherNameTimer?: ReturnType<typeof setTimeout>;

@@ -125,6 +125,21 @@ function installFetchInterceptor(logger: Logger): void {
       return originalFetch.call(this, input, init);
     }
 
+    // Store the API origin and request headers on first match so the hover prefetcher
+    // can make authenticated requests with the same credentials as the SPA
+    if (!getPartnerState('listingDataApiBaseUrl')) {
+      try {
+        setPartnerState('listingDataApiBaseUrl', new URL(url).origin);
+      } catch {
+        // Ignore invalid URLs
+      }
+    }
+
+    if (!getPartnerState('listingDataApiRequestInit') && init) {
+      // Store a copy of the init (headers, credentials, etc.) for reuse in prefetch calls
+      setPartnerState('listingDataApiRequestInit', { ...init, body: undefined, signal: undefined });
+    }
+
     return originalFetch.call(this, input, init).then((response) => {
       // Clone so the SPA can still read the body
       const clone = response.clone();
