@@ -1,11 +1,13 @@
 /**
  * Listing Data API Interceptor for Adobe Experience Platform (AEP)
  *
- * Wraps window.fetch to intercept appregistry API responses and cache
- * listing metadata per app ID in window._adobePartners.listingDataCache.
+ * Wraps window.fetch to capture the appregistry API base URL and request
+ * credentials on the first matching request. These are stored in
+ * window._adobePartners so listingDataHoverPrefetcher can make authenticated
+ * prefetch requests without re-implementing credential discovery.
  *
- * This enables listing data capture on link click events from the browse
- * page, where the detail page DOM has not yet rendered.
+ * Does NOT cache listing data — caching is handled exclusively by
+ * listingDataHoverPrefetcher on card hover.
  *
  * Install early (e.g. Library Loaded / Page Top) so the interceptor is
  * in place before the SPA makes its first browse API call.
@@ -50,54 +52,8 @@ export function toListingData(app: AppRegistryListing): ListingData {
 }
 
 /**
- * Caches listing data for one or more apps from an API response.
- */
-function cacheListings(apps: AppRegistryListing[], logger: Logger): void {
-  const cache = getPartnerState('listingDataCache') ?? {};
-
-  apps.forEach((app) => {
-    if (!app.id) return;
-    cache[app.id] = toListingData(app);
-    logger.log(`Cached listing data for app: ${app.id}`);
-  });
-
-  setPartnerState('listingDataCache', cache);
-  logger.log(`Cache now has ${Object.keys(cache).length} entries`);
-}
-
-/**
- * Processes a JSON response body from the appregistry API.
- * Handles both browse (array at root or paginated) and detail (apps array) shapes.
- */
-function processApiResponse(data: unknown, logger: Logger): void {
-  if (!data || typeof data !== 'object') return;
-
-  const record = data as Record<string, unknown>;
-
-  // Detail response shape: { apps: [{ id, ... }] }
-  if (Array.isArray(record.apps)) {
-    cacheListings(record.apps as AppRegistryListing[], logger);
-    return;
-  }
-
-  // Browse response shape: [{ id, ... }, ...]
-  if (Array.isArray(data)) {
-    cacheListings(data as AppRegistryListing[], logger);
-    return;
-  }
-
-  // Paginated browse shape: { results: [...] } or similar wrapper
-  const possibleArrays = Object.values(record).filter(Array.isArray);
-  if (possibleArrays.length === 1) {
-    const items = possibleArrays[0] as AppRegistryListing[];
-    if (items.length > 0 && typeof items[0] === 'object' && 'id' in (items[0] as object)) {
-      cacheListings(items, logger);
-    }
-  }
-}
-
-/**
- * Installs a fetch interceptor that monitors appregistry API responses.
+ * Installs a fetch interceptor that captures the appregistry API base URL
+ * and request credentials on the first matching request.
  * Idempotent — only installs once per page lifecycle.
  */
 function installFetchInterceptor(logger: Logger): void {
@@ -140,22 +96,7 @@ function installFetchInterceptor(logger: Logger): void {
       setPartnerState('listingDataApiRequestInit', { ...init, body: undefined, signal: undefined });
     }
 
-    return originalFetch.call(this, input, init).then((response) => {
-      // Clone so the SPA can still read the body
-      const clone = response.clone();
-
-      clone
-        .json()
-        .then((json: unknown) => {
-          logger.log('Intercepted appregistry API response', url);
-          processApiResponse(json, logger);
-        })
-        .catch(() => {
-          // Silently ignore non-JSON or parse errors
-        });
-
-      return response;
-    });
+    return originalFetch.call(this, input, init);
   };
 
   setPartnerState('listingDataInterceptorHooked', true);

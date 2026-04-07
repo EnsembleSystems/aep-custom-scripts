@@ -159,36 +159,6 @@ function toListingData(app) {
     language: ""
   };
 }
-function cacheListings(apps, logger) {
-  var _a;
-  const cache = (_a = getPartnerState("listingDataCache")) != null ? _a : {};
-  apps.forEach((app) => {
-    if (!app.id) return;
-    cache[app.id] = toListingData(app);
-    logger.log(`Cached listing data for app: ${app.id}`);
-  });
-  setPartnerState("listingDataCache", cache);
-  logger.log(`Cache now has ${Object.keys(cache).length} entries`);
-}
-function processApiResponse(data, logger) {
-  if (!data || typeof data !== "object") return;
-  const record = data;
-  if (Array.isArray(record.apps)) {
-    cacheListings(record.apps, logger);
-    return;
-  }
-  if (Array.isArray(data)) {
-    cacheListings(data, logger);
-    return;
-  }
-  const possibleArrays = Object.values(record).filter(Array.isArray);
-  if (possibleArrays.length === 1) {
-    const items = possibleArrays[0];
-    if (items.length > 0 && typeof items[0] === "object" && "id" in items[0]) {
-      cacheListings(items, logger);
-    }
-  }
-}
 function installFetchInterceptor(logger) {
   if (getPartnerState("listingDataInterceptorHooked")) {
     logger.log("Fetch interceptor already installed, skipping");
@@ -216,15 +186,7 @@ function installFetchInterceptor(logger) {
     if (!getPartnerState("listingDataApiRequestInit") && init) {
       setPartnerState("listingDataApiRequestInit", __spreadProps(__spreadValues({}, init), { body: void 0, signal: void 0 }));
     }
-    return originalFetch.call(this, input, init).then((response) => {
-      const clone = response.clone();
-      clone.json().then((json) => {
-        logger.log("Intercepted appregistry API response", url);
-        processApiResponse(json, logger);
-      }).catch(() => {
-      });
-      return response;
-    });
+    return originalFetch.call(this, input, init);
   };
   setPartnerState("listingDataInterceptorHooked", true);
   logger.log("Fetch interceptor installed for appregistry API");
