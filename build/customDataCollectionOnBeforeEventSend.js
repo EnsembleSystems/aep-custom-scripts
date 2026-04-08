@@ -373,16 +373,6 @@ function getTextContent(element) {
   }
   return ((_a = element.textContent) == null ? void 0 : _a.trim()) || "";
 }
-function queryShadow(element, selector) {
-  if (!element) {
-    return null;
-  }
-  const { shadowRoot } = element;
-  if (!shadowRoot) {
-    return null;
-  }
-  return shadowRoot.querySelector(selector);
-}
 function findInComposedPath(event, predicate) {
   const path = event.composedPath();
   const element = path.find((item) => item instanceof Element && predicate(item));
@@ -944,8 +934,7 @@ function extractWrapperContext(wrapper, logger) {
     logger.warn("Wrapper has no parent element, sectionID will be empty");
   }
   const sectionID = getAttribute(wrapper.parentElement, ATTRIBUTES.DAA_LH);
-  const { shadowRoot } = wrapper;
-  const partnerCardsElement = shadowRoot == null ? void 0 : shadowRoot.querySelector(SELECTORS.PARTNER_CARDS);
+  const partnerCardsElement = wrapper.querySelector(SELECTORS.PARTNER_CARDS);
   const filterContext = getAttribute(partnerCardsElement, ATTRIBUTES.DAA_LH);
   if (!sectionID) {
     logger.warn("Wrapper missing sectionID (parent daa-lh attribute)");
@@ -963,16 +952,16 @@ function extractCardMetadata(cardElement) {
   };
 }
 function extractCardTitle(cardElement, logger) {
-  const cardTitleElement = queryShadow(cardElement, SELECTORS.CARD_TITLE);
+  const cardTitleElement = cardElement.querySelector(SELECTORS.CARD_TITLE);
   const cardTitle = getTextContent(cardTitleElement);
   if (!cardTitle) {
-    logger.error("Card title not found in shadow DOM");
+    logger.error("Card title not found in light DOM");
     return null;
   }
   return cardTitle;
 }
 function extractCtaText(cardElement) {
-  const firstLink = queryShadow(cardElement, SELECTORS.FIRST_LINK);
+  const firstLink = cardElement.querySelector(SELECTORS.FIRST_LINK);
   return getAttribute(firstLink, ATTRIBUTES.DAA_LL);
 }
 function extractLinkDaaLl(event, logger) {

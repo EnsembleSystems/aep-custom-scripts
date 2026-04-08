@@ -21,7 +21,6 @@ import { extractPartnerDataScript } from '../data/extractPartnerData';
 import {
   getAttribute,
   getTextContent,
-  queryShadow,
   findInComposedPath,
   createElementMatcher,
   extractStructuredAttribute,
@@ -114,9 +113,7 @@ function extractWrapperContext(
   }
   const sectionID = getAttribute(wrapper.parentElement, ATTRIBUTES.DAA_LH);
 
-  // Get filter context from shadow DOM
-  const { shadowRoot } = wrapper as Element & { shadowRoot?: ShadowRoot };
-  const partnerCardsElement = shadowRoot?.querySelector(SELECTORS.PARTNER_CARDS);
+  const partnerCardsElement = wrapper.querySelector(SELECTORS.PARTNER_CARDS);
   const filterContext = getAttribute(partnerCardsElement, ATTRIBUTES.DAA_LH);
 
   if (!sectionID) {
@@ -152,11 +149,11 @@ function extractCardTitle(
   cardElement: Element,
   logger: ReturnType<typeof createLogger>
 ): string | null {
-  const cardTitleElement = queryShadow(cardElement, SELECTORS.CARD_TITLE);
+  const cardTitleElement = cardElement.querySelector(SELECTORS.CARD_TITLE);
   const cardTitle = getTextContent(cardTitleElement);
 
   if (!cardTitle) {
-    logger.error('Card title not found in shadow DOM');
+    logger.error('Card title not found in light DOM');
     return null;
   }
 
@@ -169,7 +166,7 @@ function extractCardTitle(
  * @returns CTA text from daa-ll attribute
  */
 function extractCtaText(cardElement: Element): string {
-  const firstLink = queryShadow(cardElement, SELECTORS.FIRST_LINK);
+  const firstLink = cardElement.querySelector(SELECTORS.FIRST_LINK);
   return getAttribute(firstLink, ATTRIBUTES.DAA_LL);
 }
 
