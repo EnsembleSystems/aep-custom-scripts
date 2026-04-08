@@ -73,8 +73,15 @@ export function isMeaningfulClickEvent(content: LaunchEventContent, logger?: Log
   }
 
   if (linkRegion?.toLowerCase() === 'main') {
-    logger?.log(`Ghost click detected — linkRegion is "${linkRegion}", ignoring`);
-    return false;
+    const el = content.clickedElement as Element | null;
+    const isAnchorOrButton =
+      el instanceof Element && (el.tagName === 'A' || el.tagName === 'BUTTON');
+    if (!isAnchorOrButton) {
+      logger?.log(
+        `Ghost click detected — linkRegion is "${linkRegion}" and clicked element is not an anchor or button, ignoring`
+      );
+      return false;
+    }
   }
 
   return true;

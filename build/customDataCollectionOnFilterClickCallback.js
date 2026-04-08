@@ -128,8 +128,14 @@ function isMeaningfulClickEvent(content, logger) {
     return true;
   }
   if ((linkRegion == null ? void 0 : linkRegion.toLowerCase()) === "main") {
-    logger == null ? void 0 : logger.log(`Ghost click detected \u2014 linkRegion is "${linkRegion}", ignoring`);
-    return false;
+    const el = content.clickedElement;
+    const isAnchorOrButton = el instanceof Element && (el.tagName === "A" || el.tagName === "BUTTON");
+    if (!isAnchorOrButton) {
+      logger == null ? void 0 : logger.log(
+        `Ghost click detected \u2014 linkRegion is "${linkRegion}" and clicked element is not an anchor or button, ignoring`
+      );
+      return false;
+    }
   }
   return true;
 }
