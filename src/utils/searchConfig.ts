@@ -83,6 +83,7 @@ export const SEARCH_TRACKING_EVENT = 'searchCommit';
 export const SEARCH_SOURCES = {
   ENTRY: 'entry',
   DYNAMIC: 'url',
+  FILTER: 'filter',
 } as const;
 
 export type SearchSource = (typeof SEARCH_SOURCES)[keyof typeof SEARCH_SOURCES];

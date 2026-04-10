@@ -151,6 +151,8 @@ declare global {
       searchPayload?: import('../utils/searchUrlParser.js').SearchPayload;
       /** Debounce timer for dynamic search tracking */
       searchUrlTimer?: ReturnType<typeof setTimeout>;
+      /** Debounce timer for custom event search tracking */
+      searchEventTimer?: ReturnType<typeof setTimeout>;
       /** Last tracked search key for deduplication */
       lastSearchKey?: string;
       /** Flag to prevent duplicate URL hook installation */

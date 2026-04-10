@@ -100,6 +100,43 @@ function executeScript(config, execute) {
   }
 }
 
+// src/utils/searchConfig.ts
+var DEBOUNCE_DELAY = 300;
+var SEARCH_TRACKING_EVENT = "searchCommit";
+var SEARCH_SOURCES = {
+  ENTRY: "entry",
+  DYNAMIC: "url",
+  FILTER: "filter"
+};
+
+// src/utils/satellite.ts
+function fireSatelliteEvent(eventName, logger, testMode) {
+  if (window._satellite && typeof window._satellite.track === "function") {
+    logger.log(`Triggering _satellite.track("${eventName}")`);
+    window._satellite.track(eventName);
+    return true;
+  }
+  const message = testMode ? "_satellite.track() not available (normal in test mode)" : "_satellite.track() not available - ensure AEP Launch is loaded";
+  logger.warn(message);
+  return false;
+}
+
+// src/utils/globalState.ts
+function ensurePartnerNamespace() {
+  if (!window._adobePartners) {
+    window._adobePartners = {};
+  }
+  return window._adobePartners;
+}
+function getPartnerState(key) {
+  var _a;
+  return (_a = window._adobePartners) == null ? void 0 : _a[key];
+}
+function setPartnerState(key, value) {
+  const ns = ensurePartnerNamespace();
+  ns[key] = value;
+}
+
 // src/scripts/aepTrackEventHandler.ts
 function aepTrackEventHandlerScript(event, testMode = false) {
   return executeScript(
@@ -113,6 +150,7 @@ function aepTrackEventHandlerScript(event, testMode = false) {
       }
     },
     (logger) => {
+      var _a;
       if (!event) {
         logger.log("No event received");
         return null;
@@ -122,6 +160,34 @@ function aepTrackEventHandlerScript(event, testMode = false) {
         type: aepEvent.$type,
         detail: aepEvent.detail
       });
+      const { detail } = aepEvent;
+      if ((detail == null ? void 0 : detail.eventType) !== "search") {
+        logger.log("Ignoring non-search event type", detail == null ? void 0 : detail.eventType);
+        return null;
+      }
+      const metadata = (_a = detail == null ? void 0 : detail.metadata) != null ? _a : {};
+      const eventFilters = Array.isArray(metadata.filters) ? metadata.filters : [];
+      const eventTerm = typeof metadata.term === "string" ? metadata.term : "";
+      logger.log("Extracted search event data", { term: eventTerm, filters: eventFilters });
+      const payload = {
+        term: eventTerm,
+        filters: eventFilters.length > 0 ? { caasFilters: eventFilters } : {},
+        source: SEARCH_SOURCES.FILTER
+      };
+      setPartnerState("searchPayload", payload);
+      logger.log("Stored search payload", payload);
+      const existingTimer = getPartnerState("searchEventTimer");
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        logger.log("Cleared existing search event timer");
+      }
+      setPartnerState(
+        "searchEventTimer",
+        setTimeout(() => {
+          fireSatelliteEvent(SEARCH_TRACKING_EVENT, logger, testMode);
+        }, DEBOUNCE_DELAY)
+      );
+      logger.log(`Search event debounced (${DEBOUNCE_DELAY}ms)`);
       return null;
     }
   );
