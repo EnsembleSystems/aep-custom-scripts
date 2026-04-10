@@ -57,6 +57,11 @@ export default function aepTrackEventHandlerScript(event?: Event, testMode: bool
 
       logger.log('Extracted search event data', { term: eventTerm, filters: eventFilters });
 
+      if (eventTerm.trim() === '' && eventFilters.length === 0) {
+        logger.log('Ignoring empty search event (no term and no filters)');
+        return null;
+      }
+
       const payload: SearchPayload = {
         term: eventTerm,
         filters: eventFilters.length > 0 ? { caasFilters: eventFilters } : {},

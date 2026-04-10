@@ -169,6 +169,10 @@ function aepTrackEventHandlerScript(event, testMode = false) {
       const eventFilters = Array.isArray(metadata.filters) ? metadata.filters : [];
       const eventTerm = typeof metadata.term === "string" ? metadata.term : "";
       logger.log("Extracted search event data", { term: eventTerm, filters: eventFilters });
+      if (eventTerm.trim() === "" && eventFilters.length === 0) {
+        logger.log("Ignoring empty search event (no term and no filters)");
+        return null;
+      }
       const payload = {
         term: eventTerm,
         filters: eventFilters.length > 0 ? { caasFilters: eventFilters } : {},
