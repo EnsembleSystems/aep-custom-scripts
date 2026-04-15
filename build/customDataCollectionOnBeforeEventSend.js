@@ -970,10 +970,10 @@ function extractLinkDaaLl(event, logger) {
     logger.log("No event provided, returning empty string");
     return "";
   }
-  const isLink = createElementMatcher("a");
-  const linkElement = findInComposedPath(event, isLink);
-  logger.log("Found link element", linkElement);
-  const daaLlValue = getAttribute(linkElement, ATTRIBUTES.DAA_LL);
+  const hasDaaLl = (el) => !!el.getAttribute(ATTRIBUTES.DAA_LL);
+  const labelSource = findInComposedPath(event, hasDaaLl);
+  logger.log("Found daa-ll source element", labelSource);
+  const daaLlValue = getAttribute(labelSource, ATTRIBUTES.DAA_LL);
   logger.log("daa-ll value", daaLlValue);
   return daaLlValue;
 }

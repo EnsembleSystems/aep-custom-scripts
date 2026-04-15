@@ -185,10 +185,14 @@ export function extractLinkDaaLl(
     logger.log('No event provided, returning empty string');
     return '';
   }
-  const isLink = createElementMatcher('a');
-  const linkElement = findInComposedPath(event, isLink);
-  logger.log('Found link element', linkElement);
-  const daaLlValue = getAttribute(linkElement, ATTRIBUTES.DAA_LL);
+  // Search for the first element in the composed path that carries daa-ll, regardless
+  // of tag name. This handles shadow DOM components (e.g. sp-action-button) where the
+  // actual click target is an inner anchor with no daa-ll, while daa-ll lives on the
+  // host custom element in the light DOM.
+  const hasDaaLl = (el: Element) => !!el.getAttribute(ATTRIBUTES.DAA_LL);
+  const labelSource = findInComposedPath(event, hasDaaLl);
+  logger.log('Found daa-ll source element', labelSource);
+  const daaLlValue = getAttribute(labelSource, ATTRIBUTES.DAA_LL);
   logger.log('daa-ll value', daaLlValue);
   return daaLlValue;
 }
