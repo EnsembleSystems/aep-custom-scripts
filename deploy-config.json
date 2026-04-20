@@ -129,6 +129,14 @@
           "name": "listingData"
         },
         {
+          "script": "listingDataHoverPrefetcher",
+          "type": "rule_action",
+          "ruleId": "RL9b6f884eee8b4a5082ddef30f387ab9d",
+          "ruleComponentId": "RL9b6f884eee8b4a5082ddef30f387ab9d",
+          "comment": "Rule condition to check if listing data is present for AEP tracking",
+          "name": "Listing Data Interceptor"
+        },
+        {
           "script": "aepTrackEventHandler",
           "type": "rule_action",
           "ruleId": "RL14d1c372a8ee4c5eb8fe404d2cf706f3",

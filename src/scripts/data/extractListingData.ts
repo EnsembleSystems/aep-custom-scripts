@@ -224,18 +224,25 @@ function extractLanguages(metaList: Element, logger: Logger): string {
  * Listing page URL pattern: /apps/{type}/{id}/{slug}
  * Index:                      0     1     2    3
  * (index 0 is empty string before leading /)
+ *
+ * Detail pages have a numeric app ID at index 3.
+ * Browse/listing pages have a non-numeric value (e.g. "ec", "ec?product=All").
  */
 const APP_ID_PATH_INDEX = 3;
 const APPS_PATH_PREFIX = '/apps/';
+const NUMERIC_ID_REGEX = /^\d+$/;
 
 /**
  * Extracts the app ID from a URL path like /apps/ec/602632/autodx-3izw1.
- * Returns null if the path does not match the expected pattern.
+ * Returns null if the path does not match the expected pattern, or if the
+ * ID segment is not numeric (indicating a browse/listing page, not a detail page).
  */
 export function extractAppIdFromPath(path: string): string | null {
   if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
   const segments = path.split('/');
-  return segments[APP_ID_PATH_INDEX] || null;
+  const appId = segments[APP_ID_PATH_INDEX];
+  if (!appId || !NUMERIC_ID_REGEX.test(appId)) return null;
+  return appId;
 }
 
 // ============================================================================

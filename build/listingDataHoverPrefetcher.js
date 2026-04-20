@@ -162,10 +162,13 @@ function toListingData(app) {
 // src/scripts/data/extractListingData.ts
 var APP_ID_PATH_INDEX = 3;
 var APPS_PATH_PREFIX = "/apps/";
+var NUMERIC_ID_REGEX = /^\d+$/;
 function extractAppIdFromPath(path) {
   if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
   const segments = path.split("/");
-  return segments[APP_ID_PATH_INDEX] || null;
+  const appId = segments[APP_ID_PATH_INDEX];
+  if (!appId || !NUMERIC_ID_REGEX.test(appId)) return null;
+  return appId;
 }
 
 // src/scripts/data/listingDataHoverPrefetcher.ts
