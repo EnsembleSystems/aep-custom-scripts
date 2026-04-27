@@ -150,8 +150,8 @@ function formatDate(raw) {
 function toListingData(app) {
   var _a, _b, _c, _d;
   return {
-    requiredProducts: ((_a = app.hostApps) != null ? _a : []).join(", "),
-    optionalProducts: ((_b = app.optionalProducts) != null ? _b : []).join(", "),
+    requiredProducts: (_a = app.hostApps) != null ? _a : [],
+    optionalProducts: (_b = app.optionalProducts) != null ? _b : [],
     appType: (_c = app.appType) != null ? _c : "",
     publishedDate: app.publishedDate ? formatDate(app.publishedDate) : "",
     version: (_d = app.version) != null ? _d : "",

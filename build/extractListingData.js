@@ -136,6 +136,9 @@ function extractProductsByHeading(heading, logger, root) {
   logger.log(`No ${heading} products section found`);
   return "";
 }
+function splitProducts(text) {
+  return text.split(",").map((s) => s.trim()).filter(Boolean);
+}
 function extractOptionalProducts(logger, root) {
   const byTestId = (root != null ? root : document).querySelector(
     '[data-testid="supportedProduct-display"]'
@@ -144,13 +147,13 @@ function extractOptionalProducts(logger, root) {
     const text = getTextContent(byTestId);
     if (text) {
       logger.log("Found optional products via data-testid", text);
-      return text;
+      return splitProducts(text);
     }
   }
-  return extractProductsByHeading("Optional", logger, root);
+  return splitProducts(extractProductsByHeading("Optional", logger, root));
 }
 function extractRequiredProducts(logger, root) {
-  return extractProductsByHeading("Required", logger, root);
+  return splitProducts(extractProductsByHeading("Required", logger, root));
 }
 function getMenuItemLabels(metaList) {
   const labels = metaList.querySelectorAll(MENU_ITEM_LABEL_SELECTOR);

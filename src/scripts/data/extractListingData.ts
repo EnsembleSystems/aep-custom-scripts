@@ -48,9 +48,20 @@ function extractProductsByHeading(heading: string, logger: Logger, root?: Elemen
 }
 
 /**
- * Extracts optional products using data-testid first, then heading fallback.
+ * Splits a comma-separated products string into a trimmed array, filtering empty entries.
  */
-function extractOptionalProducts(logger: Logger, root?: Element): string {
+function splitProducts(text: string): string[] {
+  return text
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Extracts optional products using data-testid first, then heading fallback.
+ * Returns a string array to match the AEP schema's JSONArray expectation.
+ */
+function extractOptionalProducts(logger: Logger, root?: Element): string[] {
   // Strategy 1: data-testid
   const byTestId = (root ?? document).querySelector<HTMLElement>(
     '[data-testid="supportedProduct-display"]'
@@ -59,19 +70,20 @@ function extractOptionalProducts(logger: Logger, root?: Element): string {
     const text = getTextContent(byTestId);
     if (text) {
       logger.log('Found optional products via data-testid', text);
-      return text;
+      return splitProducts(text);
     }
   }
 
   // Strategy 2: heading fallback
-  return extractProductsByHeading('Optional', logger, root);
+  return splitProducts(extractProductsByHeading('Optional', logger, root));
 }
 
 /**
  * Extracts required products via heading scan (no data-testid observed).
+ * Returns a string array to match the AEP schema's JSONArray expectation.
  */
-function extractRequiredProducts(logger: Logger, root?: Element): string {
-  return extractProductsByHeading('Required', logger, root);
+function extractRequiredProducts(logger: Logger, root?: Element): string[] {
+  return splitProducts(extractProductsByHeading('Required', logger, root));
 }
 
 /**

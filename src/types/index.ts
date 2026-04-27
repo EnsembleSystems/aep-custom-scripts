@@ -75,8 +75,8 @@ export interface PublisherData {
  * Used by extractListingData
  */
 export interface ListingData {
-  requiredProducts: string;
-  optionalProducts: string;
+  requiredProducts: string[];
+  optionalProducts: string[];
   appType: string;
   publishedDate: string;
   version: string;

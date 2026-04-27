@@ -42,8 +42,8 @@ function formatDate(raw: string): string {
  */
 export function toListingData(app: AppRegistryListing): ListingData {
   return {
-    requiredProducts: (app.hostApps ?? []).join(', '),
-    optionalProducts: (app.optionalProducts ?? []).join(', '),
+    requiredProducts: app.hostApps ?? [],
+    optionalProducts: app.optionalProducts ?? [],
     appType: app.appType ?? '',
     publishedDate: app.publishedDate ? formatDate(app.publishedDate) : '',
     version: app.version ?? '',
