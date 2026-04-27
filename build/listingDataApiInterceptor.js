@@ -141,20 +141,21 @@ var API_URL_PATTERN = /\/myxchng\/v2\/apps/;
 function formatDate(raw) {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) {
-    return "";
+    return void 0;
   }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
 function toListingData(app) {
   var _a, _b, _c, _d;
+  const rawDate = typeof app.publishedDate === "string" ? app.publishedDate : void 0;
   return {
     requiredProducts: (_a = app.hostApps) != null ? _a : [],
     optionalProducts: (_b = app.optionalProducts) != null ? _b : [],
     appType: (_c = app.appType) != null ? _c : "",
-    publishedDate: app.publishedDate ? formatDate(app.publishedDate) : "",
+    publishedDate: rawDate ? formatDate(rawDate) : void 0,
     version: (_d = app.version) != null ? _d : "",
     language: ""
   };

@@ -124,12 +124,12 @@ function extractAppType(metaList: Element, logger: Logger): string {
 
 /**
  * Formats a raw date string (e.g. "Mar 15, 2025") to YYYY-MM-DD.
- * Returns empty string if the date cannot be parsed.
+ * Returns undefined if the date cannot be parsed.
  */
-function formatDate(raw: string): string {
+function formatDate(raw: string): string | undefined {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) {
-    return '';
+    return undefined;
   }
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -141,9 +141,14 @@ function formatDate(raw: string): string {
  * Extracts published date from the meta list.
  * Strategy 1: data-testid="date-display" label text
  * Strategy 2: menu item starting with "Published:"
- * Returns the date in YYYY-MM-DD format.
+ * Returns the date in YYYY-MM-DD format, or undefined if not found or unparseable.
+ * An unparseable raw string is never returned — that would fail AEP date validation.
  */
-function extractPublishedDate(metaList: Element, labels: string[], logger: Logger): string {
+function extractPublishedDate(
+  metaList: Element,
+  labels: string[],
+  logger: Logger
+): string | undefined {
   // Strategy 1: data-testid
   const byTestId = metaList.querySelector<HTMLElement>('[data-testid="date-display"]');
   if (byTestId) {
@@ -152,8 +157,8 @@ function extractPublishedDate(metaList: Element, labels: string[], logger: Logge
     if (text) {
       const raw = text.replace(DATE_PREFIX, '').trim();
       const date = formatDate(raw);
-      logger.log('Found published date via data-testid', date || raw);
-      return date || raw;
+      logger.log('Found published date via data-testid', date ?? raw);
+      return date;
     }
   }
 
@@ -162,13 +167,13 @@ function extractPublishedDate(metaList: Element, labels: string[], logger: Logge
     if (labels[i].startsWith(DATE_PREFIX)) {
       const raw = labels[i].replace(DATE_PREFIX, '').trim();
       const date = formatDate(raw);
-      logger.log('Found published date via text scan', date || raw);
-      return date || raw;
+      logger.log('Found published date via text scan', date ?? raw);
+      return date;
     }
   }
 
   logger.log('No published date found');
-  return '';
+  return undefined;
 }
 
 /**

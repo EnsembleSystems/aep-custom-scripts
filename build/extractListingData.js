@@ -182,7 +182,7 @@ function extractAppType(metaList, logger) {
 function formatDate(raw) {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) {
-    return "";
+    return void 0;
   }
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -197,20 +197,20 @@ function extractPublishedDate(metaList, labels, logger) {
     if (text) {
       const raw = text.replace(DATE_PREFIX, "").trim();
       const date = formatDate(raw);
-      logger.log("Found published date via data-testid", date || raw);
-      return date || raw;
+      logger.log("Found published date via data-testid", date != null ? date : raw);
+      return date;
     }
   }
   for (let i = 0; i < labels.length; i += 1) {
     if (labels[i].startsWith(DATE_PREFIX)) {
       const raw = labels[i].replace(DATE_PREFIX, "").trim();
       const date = formatDate(raw);
-      logger.log("Found published date via text scan", date || raw);
-      return date || raw;
+      logger.log("Found published date via text scan", date != null ? date : raw);
+      return date;
     }
   }
   logger.log("No published date found");
-  return "";
+  return void 0;
 }
 function extractVersion(metaList, labels, logger) {
   const byTestId = metaList.querySelector('[data-testid="version-display"]');

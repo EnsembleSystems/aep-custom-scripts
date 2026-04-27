@@ -78,7 +78,7 @@ export interface ListingData {
   requiredProducts: string[];
   optionalProducts: string[];
   appType: string;
-  publishedDate: string;
+  publishedDate: string | undefined;
   version: string;
   language: string;
 }

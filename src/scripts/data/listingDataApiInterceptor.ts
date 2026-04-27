@@ -23,16 +23,17 @@ const API_URL_PATTERN = /\/myxchng\/v2\/apps/;
 
 /**
  * Formats an ISO date string to YYYY-MM-DD.
- * Returns empty string if the date cannot be parsed.
+ * Returns undefined if the input is not a non-empty string or cannot be parsed.
  */
-function formatDate(raw: string): string {
+function formatDate(raw: string): string | undefined {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) {
-    return '';
+    return undefined;
   }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+  // Use UTC methods — API dates are ISO strings (UTC), local methods cause off-by-one in non-UTC timezones
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
@@ -41,11 +42,14 @@ function formatDate(raw: string): string {
  * Products are stored as comma-separated codes (e.g. "AEM, ANLYTC, TRGT").
  */
 export function toListingData(app: AppRegistryListing): ListingData {
+  // Guard against the API returning publishedDate as an array instead of a string.
+  // An empty array [] is truthy in JS, so the type check is required here.
+  const rawDate = typeof app.publishedDate === 'string' ? app.publishedDate : undefined;
   return {
     requiredProducts: app.hostApps ?? [],
     optionalProducts: app.optionalProducts ?? [],
     appType: app.appType ?? '',
-    publishedDate: app.publishedDate ? formatDate(app.publishedDate) : '',
+    publishedDate: rawDate ? formatDate(rawDate) : undefined,
     version: app.version ?? '',
     language: '',
   };

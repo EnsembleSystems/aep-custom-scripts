@@ -22,6 +22,23 @@ const PROPERTIES_TO_REMOVE = ['latestAgreementAcceptedVersion'];
 const MAGE_CACHE_STORAGE_KEY = 'mage-cache-storage';
 const SESSION_STORAGE_FIELDS: readonly string[] = ['email', 'first_name', 'last_name'];
 
+// Schema-boolean fields in partnerData that cookies may deliver as string "true"/"false"
+const BOOLEAN_FIELDS: readonly string[] = ['isAdmin', 'primaryContact', 'latestAgreementAccepted'];
+
+/**
+ * Coerces string "true"/"false" values to actual booleans for known boolean fields.
+ * The DXP cookie payload sometimes serializes booleans as strings.
+ */
+function coerceBooleanFields(data: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...data };
+  BOOLEAN_FIELDS.forEach((field) => {
+    if (typeof result[field] === 'string') {
+      result[field] = result[field] === 'true';
+    }
+  });
+  return result;
+}
+
 /**
  * Extracts and cleans partner data from a cookie
  */
@@ -108,8 +125,9 @@ export function extractPartnerDataScript(
         return null;
       }
 
-      logger.log('Found partner data', mergedData);
-      return mergedData;
+      const finalData = coerceBooleanFields(mergedData);
+      logger.log('Found partner data', finalData);
+      return finalData;
     }
   );
 }
