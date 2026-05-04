@@ -251,13 +251,16 @@ function extractLanguages(metaList, logger) {
   return "";
 }
 var APP_ID_PATH_INDEX = 3;
+var APP_TYPE_PATH_INDEX = 2;
 var APPS_PATH_PREFIX = "/apps/";
-var NUMERIC_ID_REGEX = /^\d+$/;
+var APP_ID_REGEX = /^[a-zA-Z0-9]+$/;
+var EXCLUDED_APP_TYPES = /* @__PURE__ */ new Set(["cc", "browse"]);
 function extractAppIdFromPath(path) {
   if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
   const segments = path.split("/");
+  const type = segments[APP_TYPE_PATH_INDEX];
   const appId = segments[APP_ID_PATH_INDEX];
-  if (!appId || !NUMERIC_ID_REGEX.test(appId)) return null;
+  if (!appId || !APP_ID_REGEX.test(appId) || EXCLUDED_APP_TYPES.has(type)) return null;
   return appId;
 }
 function getListingDataFromCache(appId, logger) {

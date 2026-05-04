@@ -242,23 +242,34 @@ function extractLanguages(metaList: Element, logger: Logger): string {
  * Index:                      0     1     2    3
  * (index 0 is empty string before leading /)
  *
- * Detail pages have a numeric app ID at index 3.
- * Browse/listing pages have a non-numeric value (e.g. "ec", "ec?product=All").
+ * Detail pages have an alphanumeric app ID at index 3 (e.g. "602632", "ab4652qt68").
+ * Browse/listing pages omit the ID segment entirely (e.g. "/apps/ec", "/apps/ec?product=All").
+ *
+ * cc-type apps are not supported by the appregistry detail endpoint
+ * (/myxchng/v2/apps/{id}), so they are excluded from prefetching and
+ * fall through to DOM extraction instead.
  */
 const APP_ID_PATH_INDEX = 3;
+const APP_TYPE_PATH_INDEX = 2;
 const APPS_PATH_PREFIX = '/apps/';
-const NUMERIC_ID_REGEX = /^\d+$/;
+const APP_ID_REGEX = /^[a-zA-Z0-9]+$/;
+// 'cc' is excluded: not supported by the appregistry detail endpoint.
+// 'browse' is excluded: /apps/browse/{type} is a category listing page, not a detail page.
+const EXCLUDED_APP_TYPES = new Set(['cc', 'browse']);
 
 /**
- * Extracts the app ID from a URL path like /apps/ec/602632/autodx-3izw1.
- * Returns null if the path does not match the expected pattern, or if the
- * ID segment is not numeric (indicating a browse/listing page, not a detail page).
+ * Extracts the app ID from a URL path like /apps/ec/602632/autodx-3izw1
+ * or /apps/ec/ab4652qt68/abd-ab4652qt68mcr.
+ * Returns null if the path does not match the expected pattern, if the
+ * ID segment is absent or not alphanumeric (indicating a browse/listing page),
+ * or if the app type is not supported by the appregistry detail endpoint.
  */
 export function extractAppIdFromPath(path: string): string | null {
   if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
   const segments = path.split('/');
+  const type = segments[APP_TYPE_PATH_INDEX];
   const appId = segments[APP_ID_PATH_INDEX];
-  if (!appId || !NUMERIC_ID_REGEX.test(appId)) return null;
+  if (!appId || !APP_ID_REGEX.test(appId) || EXCLUDED_APP_TYPES.has(type)) return null;
   return appId;
 }
 
