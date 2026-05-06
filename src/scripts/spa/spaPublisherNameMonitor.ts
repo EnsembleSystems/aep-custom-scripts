@@ -23,9 +23,11 @@ import {
   PUBLISHER_ELEMENT_SELECTOR,
   PUBLISHER_MONITOR_TIMEOUT_MS,
   isValidPublisherName,
+  findPublisherElement,
 } from '../../utils/spaPublisherConfig.js';
 import { getPartnerStateByKey, setPartnerStateByKey } from '../../utils/globalState.js';
 import { extractPublisherDataScript } from '../data/extractPublisherData.js';
+import { writePublisherCache } from '../../utils/publisherDataCache.js';
 
 // ============================================================================
 // ELEMENT CONFIG
@@ -33,6 +35,7 @@ import { extractPublisherDataScript } from '../data/extractPublisherData.js';
 
 const PUBLISHER_MONITOR_CONFIG: ElementMonitorConfig = {
   selector: PUBLISHER_ELEMENT_SELECTOR,
+  findElement: findPublisherElement,
   stateKey: 'publisherName',
   hookKey: 'publisherMonitorHooked',
   observerKey: 'publisherMonitorObserver',
@@ -45,6 +48,9 @@ const PUBLISHER_MONITOR_CONFIG: ElementMonitorConfig = {
   onEmit: () => {
     const publisherData = extractPublisherDataScript();
     setPartnerStateByKey('publisherData', publisherData);
+    if (publisherData) {
+      writePublisherCache(window.location.pathname, publisherData);
+    }
   },
 };
 

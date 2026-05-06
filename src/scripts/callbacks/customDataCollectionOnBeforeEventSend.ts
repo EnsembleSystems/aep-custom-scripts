@@ -28,6 +28,7 @@ import {
 import { getStorageItem } from '../../utils/storage';
 import logEventInfo, { shouldProcessEventType } from '../../utils/events';
 import { setNestedValue, conditionalProperties, mergeNonNull } from '../../utils/object';
+import { writePublisherCache, readPublisherCache } from '../../utils/publisherDataCache';
 import type { PartnerCardCtx, CheckoutData, CartItem, LaunchEventContent } from '../../types';
 import { createLogger } from '../../utils/logger';
 import { DEFAULT_COOKIE_KEYS, ATTENDEE_STORAGE_KEY } from '../../utils/constants';
@@ -579,7 +580,30 @@ export default function customDataCollectionOnBeforeEventSendScript(
       const imsData = extractImsDataScript(testMode);
       logger.log('Extracted IMS data from localStorage', imsData);
 
-      const publisherData = extractPublisherDataScript(cardRoot, testMode);
+      // Direct DOM extraction first. Cache successful results in localStorage
+      // keyed by the destination path so the next event for that page (e.g.
+      // pageView on an integration detail page where the publisher h4 hasn't
+      // rendered yet) can fall back. Survives reloads, new tabs, direct loads.
+      let publisherData = extractPublisherDataScript(cardRoot, testMode);
+      if (publisherData) {
+        const writeKey = clickedLink
+          ? (() => {
+              try {
+                return new URL(appPath, window.location.origin).pathname;
+              } catch {
+                return window.location.pathname;
+              }
+            })()
+          : window.location.pathname;
+        writePublisherCache(writeKey, publisherData);
+        logger.log('Cached publisher data for later events', { writeKey, publisherData });
+      } else {
+        const cached = readPublisherCache(window.location.pathname);
+        if (cached) {
+          publisherData = cached;
+          logger.log('Using cached publisher data from localStorage', publisherData);
+        }
+      }
       logger.log('Extracted publisher data', publisherData);
 
       // Extract card collection context from event if available

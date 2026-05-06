@@ -444,6 +444,50 @@ function shouldProcessEventType(eventType, skipTypes, logger) {
   return true;
 }
 
+// src/utils/publisherDataCache.ts
+var CACHE_KEY = "_aep_publisherCache";
+var TTL_MS = 30 * 60 * 1e3;
+function readMap() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+function writeMap(map) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(map));
+  } catch (e) {
+  }
+}
+function prune(map) {
+  const cutoff = Date.now() - TTL_MS;
+  const fresh = {};
+  Object.entries(map).forEach(([k, v]) => {
+    if (v && typeof v.ts === "number" && v.ts >= cutoff) {
+      fresh[k] = v;
+    }
+  });
+  return fresh;
+}
+function writePublisherCache(path, data) {
+  if (!path || !data) return;
+  const map = prune(readMap());
+  map[path] = { data, ts: Date.now() };
+  writeMap(map);
+}
+function readPublisherCache(path) {
+  if (!path) return null;
+  const map = readMap();
+  const entry = map[path];
+  if (!entry) return null;
+  if (Date.now() - entry.ts > TTL_MS) return null;
+  return entry.data;
+}
+
 // src/utils/url.ts
 function isHostnameMatch(pattern) {
   const { hostname } = window.location;
@@ -589,23 +633,43 @@ var PUBLISHER_URL_STRUCTURE = createPathStructure("nested-resource", {
   resourceType: "publisher",
   minSegments: 4
 });
-function extractPublisherId(href, logger) {
-  const publisherId = extractAndValidate(href, PUBLISHER_URL_STRUCTURE, "id", isValidPublisherId);
+var PUBLISHER_ELEMENT_SELECTOR = 'a[href^="/publisher/"], [to^="/publisher/"]';
+function getPublisherUrl(el) {
+  return el.getAttribute("href") || el.getAttribute("to") || "";
+}
+function extractPublisherId(url, logger) {
+  const publisherId = extractAndValidate(url, PUBLISHER_URL_STRUCTURE, "id", isValidPublisherId);
   if (!publisherId) {
-    logger.log("Invalid or missing publisher ID in URL", href);
+    logger.log("Invalid or missing publisher ID in URL", url);
     return null;
   }
   return publisherId;
 }
 var UI_TEXT_PATTERNS = ["view all", "see all", "show more", "see more", "load more"];
 var PARTNER_LEVELS = ["platinum", "gold", "silver"];
-function getPublisherNameFromLink(link) {
-  const text = (link.textContent || "").trim();
+var INVISIBLE_CHARS = /[\u200B-\u200D\uFEFF]/g;
+function getPublisherNameFromHeading(logger, root) {
+  var _a;
+  const headings = (root != null ? root : document).querySelectorAll("h4");
+  for (let i = 0; i < headings.length; i += 1) {
+    if (((_a = headings[i].textContent) == null ? void 0 : _a.trim()) === "Publisher") {
+      const sibling = headings[i].nextElementSibling;
+      const text = ((sibling == null ? void 0 : sibling.textContent) || "").replace(INVISIBLE_CHARS, "").trim();
+      if (text) {
+        logger.log("Found publisher name via heading", text);
+        return text;
+      }
+    }
+  }
+  return "";
+}
+function getPublisherNameFromElement(el) {
+  const text = (el.textContent || "").trim();
   if (!text) return "";
   if (UI_TEXT_PATTERNS.includes(text.toLowerCase())) return "";
   return text;
 }
-function extractPublisherName(links, logger, root) {
+function extractPublisherName(elements, logger, root) {
   var _a, _b;
   const byTestId = (root != null ? root : document).querySelector(
     '[data-testid="publisherName-display"]'
@@ -619,19 +683,19 @@ function extractPublisherName(links, logger, root) {
     logger.log("Found publisher name via data-launchid", byLaunchId.textContent.trim());
     return byLaunchId.textContent.trim();
   }
-  for (let i = 0; i < links.length; i += 1) {
-    const name = getPublisherNameFromLink(links[i]);
+  for (let i = 0; i < elements.length; i += 1) {
+    const name = getPublisherNameFromElement(elements[i]);
     if (name) {
-      logger.log("Found publisher name via link text", name);
+      logger.log("Found publisher name via element text", name);
       return name;
     }
   }
   logger.log("No publisher name found in DOM");
   return "";
 }
-function extractPartnerLevel(links, logger) {
-  for (let i = 0; i < links.length; i += 1) {
-    const img = links[i].querySelector("img");
+function extractPartnerLevel(elements, logger) {
+  for (let i = 0; i < elements.length; i += 1) {
+    const img = elements[i].querySelector("img");
     if (img) {
       const alt = (img.getAttribute("alt") || "").toLowerCase();
       if (alt) {
@@ -651,8 +715,8 @@ function extractPartnerLevel(links, logger) {
       }
     }
   }
-  for (let i = 0; i < links.length; i += 1) {
-    const card = links[i].closest('[role="region"]');
+  for (let i = 0; i < elements.length; i += 1) {
+    const card = elements[i].closest('[role="region"]');
     if (card) {
       const imgs = card.querySelectorAll("img");
       for (let j = 0; j < imgs.length; j += 1) {
@@ -671,7 +735,7 @@ function extractPartnerLevel(links, logger) {
       }
     }
   }
-  logger.log("No partner level found in publisher links");
+  logger.log("No partner level found in publisher elements");
   return "";
 }
 function extractPublisherDataScript(root, testMode = false) {
@@ -686,25 +750,34 @@ function extractPublisherDataScript(root, testMode = false) {
       }
     },
     (logger) => {
-      logger.log("Searching for publisher links in DOM");
-      const links = (root != null ? root : document).querySelectorAll(
-        'a[href^="/publisher/"]'
-      );
-      logger.log(`Found ${links.length} publisher links`);
+      logger.log("Searching for publisher elements in DOM");
+      const elements = (root != null ? root : document).querySelectorAll(PUBLISHER_ELEMENT_SELECTOR);
+      logger.log(`Found ${elements.length} publisher elements`);
       let publisherId = null;
-      for (let i = 0; i < links.length; i += 1) {
-        const href = links[i].getAttribute("href");
-        if (href) {
-          publisherId = extractPublisherId(href, logger);
+      for (let i = 0; i < elements.length; i += 1) {
+        const url = getPublisherUrl(elements[i]);
+        if (url) {
+          publisherId = extractPublisherId(url, logger);
           if (publisherId) break;
         }
       }
       if (!publisherId) {
-        logger.log("No valid publisher link found in DOM");
+        logger.log("No valid publisher element found \u2014 trying heading fallback");
+        const headingName = getPublisherNameFromHeading(logger, root);
+        if (headingName) {
+          const fallbackData = {
+            publisherID: "",
+            description: headingName,
+            partnerLevel: ""
+          };
+          logger.log("Found publisher data via heading fallback", fallbackData);
+          return fallbackData;
+        }
+        logger.log("No publisher data could be extracted");
         return null;
       }
-      const description = extractPublisherName(links, logger, root);
-      const partnerLevel = extractPartnerLevel(links, logger);
+      const description = extractPublisherName(elements, logger, root);
+      const partnerLevel = extractPartnerLevel(elements, logger);
       const publisherData = {
         publisherID: publisherId,
         description,
@@ -861,7 +934,7 @@ var APP_ID_PATH_INDEX = 3;
 var APP_TYPE_PATH_INDEX = 2;
 var APPS_PATH_PREFIX = "/apps/";
 var APP_ID_REGEX = /^[a-zA-Z0-9]+$/;
-var EXCLUDED_APP_TYPES = /* @__PURE__ */ new Set(["cc", "browse"]);
+var EXCLUDED_APP_TYPES = /* @__PURE__ */ new Set(["cc", "browse", "integrations"]);
 function extractAppIdFromPath(path) {
   if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
   const segments = path.split("/");
@@ -1215,7 +1288,24 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       }
       const imsData = extractImsDataScript(testMode);
       logger.log("Extracted IMS data from localStorage", imsData);
-      const publisherData = extractPublisherDataScript(cardRoot, testMode);
+      let publisherData = extractPublisherDataScript(cardRoot, testMode);
+      if (publisherData) {
+        const writeKey = clickedLink ? (() => {
+          try {
+            return new URL(appPath, window.location.origin).pathname;
+          } catch (e) {
+            return window.location.pathname;
+          }
+        })() : window.location.pathname;
+        writePublisherCache(writeKey, publisherData);
+        logger.log("Cached publisher data for later events", { writeKey, publisherData });
+      } else {
+        const cached = readPublisherCache(window.location.pathname);
+        if (cached) {
+          publisherData = cached;
+          logger.log("Using cached publisher data from localStorage", publisherData);
+        }
+      }
       logger.log("Extracted publisher data", publisherData);
       const cardCollection = extractCardCollectionFromEvent(event, logger);
       const linkClickLabel = extractLinkDaaLl(event, logger);

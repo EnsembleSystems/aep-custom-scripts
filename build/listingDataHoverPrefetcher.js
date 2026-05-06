@@ -165,7 +165,7 @@ var APP_ID_PATH_INDEX = 3;
 var APP_TYPE_PATH_INDEX = 2;
 var APPS_PATH_PREFIX = "/apps/";
 var APP_ID_REGEX = /^[a-zA-Z0-9]+$/;
-var EXCLUDED_APP_TYPES = /* @__PURE__ */ new Set(["cc", "browse"]);
+var EXCLUDED_APP_TYPES = /* @__PURE__ */ new Set(["cc", "browse", "integrations"]);
 function extractAppIdFromPath(path) {
   if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
   const segments = path.split("/");

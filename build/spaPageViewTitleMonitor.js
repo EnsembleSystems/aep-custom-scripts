@@ -167,7 +167,8 @@ function installElementObserver(config, logger) {
   const isValid = (_b = config.isValidValue) != null ? _b : DEFAULT_IS_VALID;
   const watchBody = (_c = config.watchBody) != null ? _c : false;
   const disconnectAfterFirst = (_d = config.disconnectAfterFirst) != null ? _d : true;
-  const existingEl = document.querySelector(config.selector);
+  const findEl = () => config.findElement ? config.findElement(document) : document.querySelector(config.selector);
+  const existingEl = findEl();
   if (existingEl) {
     const existingValue = extract(existingEl);
     if (isValid(existingValue)) {
@@ -180,7 +181,7 @@ function installElementObserver(config, logger) {
     return { success: false, message: `Element "${config.selector}" not found` };
   }
   const observer = new MutationObserver(() => {
-    const el = document.querySelector(config.selector);
+    const el = findEl();
     if (!el) return;
     const value = extract(el);
     if (!isValid(value)) {

@@ -1,8 +1,11 @@
 /**
  * Publisher Data Extractor for Adobe Experience Platform (AEP)
  *
- * Extracts publisher ID, name, and partner level by parsing DOM links.
- * Looks for <a> tags with href starting with "/publisher/"
+ * Extracts publisher ID, name, and partner level by parsing DOM elements
+ * that link to a publisher page. Matches both <a href="/publisher/..."> (regular
+ * cards) and elements with a React-Router-style to="/publisher/..." attribute
+ * (integration cards).
+ *
  * Returns an object matching the publisherData XDM schema.
  */
 
@@ -14,21 +17,34 @@ import type { PublisherData } from '../../types/index.js';
 
 // URL structure configuration for publisher links
 // Example: "/publisher/cc/2c4c7552-2bb9-4541-b625-04721319c07b/picture-instruments"
+// Example: "/publisher/integrations/0011O00002BBUU0QAP/dropbox"
 const PUBLISHER_URL_STRUCTURE = createPathStructure('nested-resource', {
   resourceType: 'publisher',
   minSegments: 4,
 });
 
+// Selector matching anchors and React-Router-style elements that point to a publisher.
+// Integration cards render as <div to="/publisher/integrations/..."> rather than <a>.
+const PUBLISHER_ELEMENT_SELECTOR = 'a[href^="/publisher/"], [to^="/publisher/"]';
+
 /**
- * Extracts publisher ID from href
+ * Reads the publisher URL from either an `href` (anchors) or `to` attribute
+ * (React-Router-style div on integration cards). Returns empty string if neither.
+ */
+function getPublisherUrl(el: Element): string {
+  return el.getAttribute('href') || el.getAttribute('to') || '';
+}
+
+/**
+ * Extracts publisher ID from a publisher URL.
  * Example: "/publisher/cc/2c4c7552-2bb9-4541-b625-04721319c07b/picture-instruments"
  * Returns: "2c4c7552-2bb9-4541-b625-04721319c07b" (between 3rd and 4th slash)
  */
-function extractPublisherId(href: string, logger: Logger): string | null {
-  const publisherId = extractAndValidate(href, PUBLISHER_URL_STRUCTURE, 'id', isValidPublisherId);
+function extractPublisherId(url: string, logger: Logger): string | null {
+  const publisherId = extractAndValidate(url, PUBLISHER_URL_STRUCTURE, 'id', isValidPublisherId);
 
   if (!publisherId) {
-    logger.log('Invalid or missing publisher ID in URL', href);
+    logger.log('Invalid or missing publisher ID in URL', url);
     return null;
   }
 
@@ -41,12 +57,38 @@ const UI_TEXT_PATTERNS = ['view all', 'see all', 'show more', 'see more', 'load 
 // Known partner tier levels (ordered by precedence)
 const PARTNER_LEVELS = ['platinum', 'gold', 'silver'];
 
+// Zero-width characters React uses as placeholders before real text loads.
+// U+200B zero-width space, U+200C zero-width non-joiner, U+200D zero-width
+// joiner, U+FEFF byte-order mark. Strings containing only these are empty.
+const INVISIBLE_CHARS = /[\u200B-\u200D\uFEFF]/g;
+
 /**
- * Checks if link text is a publisher name vs generic UI text (e.g. "View all").
+ * Integration detail pages render the publisher as plain text under an
+ * <h4>Publisher</h4> heading (no link). Returns the trimmed text content of
+ * the heading's nextElementSibling, or '' if no matching heading is found
+ * or if the sibling contains only invisible placeholder characters.
+ */
+function getPublisherNameFromHeading(logger: Logger, root?: Element): string {
+  const headings = (root ?? document).querySelectorAll<HTMLElement>('h4');
+  for (let i = 0; i < headings.length; i += 1) {
+    if (headings[i].textContent?.trim() === 'Publisher') {
+      const sibling = headings[i].nextElementSibling;
+      const text = (sibling?.textContent || '').replace(INVISIBLE_CHARS, '').trim();
+      if (text) {
+        logger.log('Found publisher name via heading', text);
+        return text;
+      }
+    }
+  }
+  return '';
+}
+
+/**
+ * Checks if the element's text is a publisher name vs generic UI text (e.g. "View all").
  * Returns the trimmed name or empty string if it looks like UI text.
  */
-function getPublisherNameFromLink(link: HTMLAnchorElement): string {
-  const text = (link.textContent || '').trim();
+function getPublisherNameFromElement(el: Element): string {
+  const text = (el.textContent || '').trim();
   if (!text) return '';
   if (UI_TEXT_PATTERNS.includes(text.toLowerCase())) return '';
   return text;
@@ -56,10 +98,10 @@ function getPublisherNameFromLink(link: HTMLAnchorElement): string {
  * Extracts publisher name from the page using multiple strategies:
  * 1. data-testid="publisherName-display" (may be stripped in prod)
  * 2. data-launchid="Publisher"
- * 3. Scan publisher links for one with a real name (not "View all" etc.)
+ * 3. Scan publisher elements for one with a real name (not "View all" etc.)
  */
 function extractPublisherName(
-  links: NodeListOf<HTMLAnchorElement>,
+  elements: NodeListOf<Element>,
   logger: Logger,
   root?: Element
 ): string {
@@ -79,11 +121,11 @@ function extractPublisherName(
     return byLaunchId.textContent.trim();
   }
 
-  // Strategy 3: find a publisher link whose text is a name, not UI text
-  for (let i = 0; i < links.length; i += 1) {
-    const name = getPublisherNameFromLink(links[i]);
+  // Strategy 3: find a publisher element whose text is a name, not UI text
+  for (let i = 0; i < elements.length; i += 1) {
+    const name = getPublisherNameFromElement(elements[i]);
     if (name) {
-      logger.log('Found publisher name via link text', name);
+      logger.log('Found publisher name via element text', name);
       return name;
     }
   }
@@ -93,14 +135,14 @@ function extractPublisherName(
 }
 
 /**
- * Extracts partner level from a badge image inside publisher links.
- * Scans all publisher links for an img with a recognizable partner badge.
+ * Extracts partner level from a badge image inside publisher elements.
+ * Scans all publisher elements for an img with a recognizable partner badge.
  * Strategy 1: Parse img alt text (e.g., "Gold Digital Experience Partner" → "gold")
  * Strategy 2: Parse img src URL (e.g., "partner-badges/gold-v2.svg" → "gold")
  */
-function extractPartnerLevel(links: NodeListOf<HTMLAnchorElement>, logger: Logger): string {
-  for (let i = 0; i < links.length; i += 1) {
-    const img = links[i].querySelector<HTMLImageElement>('img');
+function extractPartnerLevel(elements: NodeListOf<Element>, logger: Logger): string {
+  for (let i = 0; i < elements.length; i += 1) {
+    const img = elements[i].querySelector<HTMLImageElement>('img');
     if (img) {
       // Strategy 1: alt text
       const alt = (img.getAttribute('alt') || '').toLowerCase();
@@ -124,10 +166,10 @@ function extractPartnerLevel(links: NodeListOf<HTMLAnchorElement>, logger: Logge
     }
   }
 
-  // Strategy 3: badge is outside the publisher link (listing page)
+  // Strategy 3: badge is outside the publisher element (listing page)
   // Walk up to the card root [role="region"] and scan all imgs there
-  for (let i = 0; i < links.length; i += 1) {
-    const card = links[i].closest('[role="region"]');
+  for (let i = 0; i < elements.length; i += 1) {
+    const card = elements[i].closest('[role="region"]');
     if (card) {
       const imgs = card.querySelectorAll<HTMLImageElement>('img');
       for (let j = 0; j < imgs.length; j += 1) {
@@ -147,7 +189,7 @@ function extractPartnerLevel(links: NodeListOf<HTMLAnchorElement>, logger: Logge
     }
   }
 
-  logger.log('No partner level found in publisher links');
+  logger.log('No partner level found in publisher elements');
   return '';
 }
 
@@ -170,31 +212,40 @@ export function extractPublisherDataScript(
       },
     },
     (logger) => {
-      logger.log('Searching for publisher links in DOM');
+      logger.log('Searching for publisher elements in DOM');
 
-      const links = (root ?? document).querySelectorAll<HTMLAnchorElement>(
-        'a[href^="/publisher/"]'
-      );
-      logger.log(`Found ${links.length} publisher links`);
+      const elements = (root ?? document).querySelectorAll<Element>(PUBLISHER_ELEMENT_SELECTOR);
+      logger.log(`Found ${elements.length} publisher elements`);
 
       let publisherId: string | null = null;
 
-      // Find the first valid publisher ID from any link
-      for (let i = 0; i < links.length; i += 1) {
-        const href = links[i].getAttribute('href');
-        if (href) {
-          publisherId = extractPublisherId(href, logger);
+      // Find the first valid publisher ID from any element
+      for (let i = 0; i < elements.length; i += 1) {
+        const url = getPublisherUrl(elements[i]);
+        if (url) {
+          publisherId = extractPublisherId(url, logger);
           if (publisherId) break;
         }
       }
 
       if (!publisherId) {
-        logger.log('No valid publisher link found in DOM');
+        logger.log('No valid publisher element found — trying heading fallback');
+        const headingName = getPublisherNameFromHeading(logger, root);
+        if (headingName) {
+          const fallbackData: PublisherData = {
+            publisherID: '',
+            description: headingName,
+            partnerLevel: '',
+          };
+          logger.log('Found publisher data via heading fallback', fallbackData);
+          return fallbackData;
+        }
+        logger.log('No publisher data could be extracted');
         return null;
       }
 
-      const description = extractPublisherName(links, logger, root);
-      const partnerLevel = extractPartnerLevel(links, logger);
+      const description = extractPublisherName(elements, logger, root);
+      const partnerLevel = extractPartnerLevel(elements, logger);
       const publisherData: PublisherData = {
         publisherID: publisherId,
         description,

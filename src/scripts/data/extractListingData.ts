@@ -255,7 +255,8 @@ const APPS_PATH_PREFIX = '/apps/';
 const APP_ID_REGEX = /^[a-zA-Z0-9]+$/;
 // 'cc' is excluded: not supported by the appregistry detail endpoint.
 // 'browse' is excluded: /apps/browse/{type} is a category listing page, not a detail page.
-const EXCLUDED_APP_TYPES = new Set(['cc', 'browse']);
+// 'integrations' is excluded: served by a different endpoint; /myxchng/v2/apps/{id} 404s.
+const EXCLUDED_APP_TYPES = new Set(['cc', 'browse', 'integrations']);
 
 /**
  * Extracts the app ID from a URL path like /apps/ec/602632/autodx-3izw1

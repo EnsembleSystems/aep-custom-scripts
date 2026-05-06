@@ -183,23 +183,43 @@ var PUBLISHER_URL_STRUCTURE = createPathStructure("nested-resource", {
   resourceType: "publisher",
   minSegments: 4
 });
-function extractPublisherId(href, logger) {
-  const publisherId = extractAndValidate(href, PUBLISHER_URL_STRUCTURE, "id", isValidPublisherId);
+var PUBLISHER_ELEMENT_SELECTOR = 'a[href^="/publisher/"], [to^="/publisher/"]';
+function getPublisherUrl(el) {
+  return el.getAttribute("href") || el.getAttribute("to") || "";
+}
+function extractPublisherId(url, logger) {
+  const publisherId = extractAndValidate(url, PUBLISHER_URL_STRUCTURE, "id", isValidPublisherId);
   if (!publisherId) {
-    logger.log("Invalid or missing publisher ID in URL", href);
+    logger.log("Invalid or missing publisher ID in URL", url);
     return null;
   }
   return publisherId;
 }
 var UI_TEXT_PATTERNS = ["view all", "see all", "show more", "see more", "load more"];
 var PARTNER_LEVELS = ["platinum", "gold", "silver"];
-function getPublisherNameFromLink(link) {
-  const text = (link.textContent || "").trim();
+var INVISIBLE_CHARS = /[\u200B-\u200D\uFEFF]/g;
+function getPublisherNameFromHeading(logger, root) {
+  var _a;
+  const headings = (root != null ? root : document).querySelectorAll("h4");
+  for (let i = 0; i < headings.length; i += 1) {
+    if (((_a = headings[i].textContent) == null ? void 0 : _a.trim()) === "Publisher") {
+      const sibling = headings[i].nextElementSibling;
+      const text = ((sibling == null ? void 0 : sibling.textContent) || "").replace(INVISIBLE_CHARS, "").trim();
+      if (text) {
+        logger.log("Found publisher name via heading", text);
+        return text;
+      }
+    }
+  }
+  return "";
+}
+function getPublisherNameFromElement(el) {
+  const text = (el.textContent || "").trim();
   if (!text) return "";
   if (UI_TEXT_PATTERNS.includes(text.toLowerCase())) return "";
   return text;
 }
-function extractPublisherName(links, logger, root) {
+function extractPublisherName(elements, logger, root) {
   var _a, _b;
   const byTestId = (root != null ? root : document).querySelector(
     '[data-testid="publisherName-display"]'
@@ -213,19 +233,19 @@ function extractPublisherName(links, logger, root) {
     logger.log("Found publisher name via data-launchid", byLaunchId.textContent.trim());
     return byLaunchId.textContent.trim();
   }
-  for (let i = 0; i < links.length; i += 1) {
-    const name = getPublisherNameFromLink(links[i]);
+  for (let i = 0; i < elements.length; i += 1) {
+    const name = getPublisherNameFromElement(elements[i]);
     if (name) {
-      logger.log("Found publisher name via link text", name);
+      logger.log("Found publisher name via element text", name);
       return name;
     }
   }
   logger.log("No publisher name found in DOM");
   return "";
 }
-function extractPartnerLevel(links, logger) {
-  for (let i = 0; i < links.length; i += 1) {
-    const img = links[i].querySelector("img");
+function extractPartnerLevel(elements, logger) {
+  for (let i = 0; i < elements.length; i += 1) {
+    const img = elements[i].querySelector("img");
     if (img) {
       const alt = (img.getAttribute("alt") || "").toLowerCase();
       if (alt) {
@@ -245,8 +265,8 @@ function extractPartnerLevel(links, logger) {
       }
     }
   }
-  for (let i = 0; i < links.length; i += 1) {
-    const card = links[i].closest('[role="region"]');
+  for (let i = 0; i < elements.length; i += 1) {
+    const card = elements[i].closest('[role="region"]');
     if (card) {
       const imgs = card.querySelectorAll("img");
       for (let j = 0; j < imgs.length; j += 1) {
@@ -265,7 +285,7 @@ function extractPartnerLevel(links, logger) {
       }
     }
   }
-  logger.log("No partner level found in publisher links");
+  logger.log("No partner level found in publisher elements");
   return "";
 }
 function extractPublisherDataScript(root, testMode = false) {
@@ -280,25 +300,34 @@ function extractPublisherDataScript(root, testMode = false) {
       }
     },
     (logger) => {
-      logger.log("Searching for publisher links in DOM");
-      const links = (root != null ? root : document).querySelectorAll(
-        'a[href^="/publisher/"]'
-      );
-      logger.log(`Found ${links.length} publisher links`);
+      logger.log("Searching for publisher elements in DOM");
+      const elements = (root != null ? root : document).querySelectorAll(PUBLISHER_ELEMENT_SELECTOR);
+      logger.log(`Found ${elements.length} publisher elements`);
       let publisherId = null;
-      for (let i = 0; i < links.length; i += 1) {
-        const href = links[i].getAttribute("href");
-        if (href) {
-          publisherId = extractPublisherId(href, logger);
+      for (let i = 0; i < elements.length; i += 1) {
+        const url = getPublisherUrl(elements[i]);
+        if (url) {
+          publisherId = extractPublisherId(url, logger);
           if (publisherId) break;
         }
       }
       if (!publisherId) {
-        logger.log("No valid publisher link found in DOM");
+        logger.log("No valid publisher element found \u2014 trying heading fallback");
+        const headingName = getPublisherNameFromHeading(logger, root);
+        if (headingName) {
+          const fallbackData = {
+            publisherID: "",
+            description: headingName,
+            partnerLevel: ""
+          };
+          logger.log("Found publisher data via heading fallback", fallbackData);
+          return fallbackData;
+        }
+        logger.log("No publisher data could be extracted");
         return null;
       }
-      const description = extractPublisherName(links, logger, root);
-      const partnerLevel = extractPartnerLevel(links, logger);
+      const description = extractPublisherName(elements, logger, root);
+      const partnerLevel = extractPartnerLevel(elements, logger);
       const publisherData = {
         publisherID: publisherId,
         description,
