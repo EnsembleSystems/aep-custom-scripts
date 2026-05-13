@@ -129,7 +129,7 @@ function isMeaningfulClickEvent(content, logger) {
   }
   if ((linkRegion == null ? void 0 : linkRegion.toLowerCase()) === "main") {
     const el = content.clickedElement;
-    const isAnchorOrButton = el instanceof Element && (el.tagName === "A" || el.tagName === "BUTTON");
+    const isAnchorOrButton = el instanceof Element && (el.tagName === "A" || el.tagName === "BUTTON" || !!el.closest("a, button"));
     if (!isAnchorOrButton) {
       logger == null ? void 0 : logger.log(
         `Ghost click detected \u2014 linkRegion is "${linkRegion}" and clicked element is not an anchor or button, ignoring`

@@ -1308,7 +1308,7 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       }
       logger.log("Extracted publisher data", publisherData);
       const cardCollection = extractCardCollectionFromEvent(event, logger);
-      const linkClickLabel = extractLinkDaaLl(event, logger);
+      const linkClickLabel = extractLinkDaaLl(event, logger) || content.linkName || "";
       if (linkClickLabel) {
         logger.log("Extracted link daa-ll", linkClickLabel);
       }

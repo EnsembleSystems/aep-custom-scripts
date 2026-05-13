@@ -610,7 +610,7 @@ export default function customDataCollectionOnBeforeEventSendScript(
       const cardCollection = extractCardCollectionFromEvent(event, logger);
 
       // Extract daa-ll from any clicked link
-      const linkClickLabel = extractLinkDaaLl(event, logger);
+      const linkClickLabel = extractLinkDaaLl(event, logger) || (content.linkName as string) || '';
       if (linkClickLabel) {
         logger.log('Extracted link daa-ll', linkClickLabel);
       }
