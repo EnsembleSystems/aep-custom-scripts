@@ -122,6 +122,9 @@ export interface LaunchEventContent {
 // Extend Window interface to include Adobe Partners namespace
 declare global {
   interface Window {
+    /** AEP Web SDK alloy function */
+    alloy?: (command: string, options?: Record<string, unknown>) => Promise<unknown>;
+
     _adobePartners?: {
       // Event data (from fetchEventData/getEventData)
       eventData?: {
@@ -190,6 +193,22 @@ declare global {
       publisherNameTimer?: ReturnType<typeof setTimeout>;
       /** Last tracked publisher name key for deduplication */
       lastPublisherNameKey?: string;
+
+      // Media session tracking
+      /** Active alloy media session state */
+      mediaSession?: {
+        /** Alloy session ID returned by createMediaSession; null between sessions */
+        sessionID: string | null;
+        /** Active ping interval; null when not playing */
+        pingInterval: ReturnType<typeof setInterval> | null;
+        /** Whether the video is currently playing */
+        isPlaying: boolean;
+        /** True after the MutationObserver is installed — prevents duplicates */
+        observerHooked: boolean;
+        /** In-flight createMediaSession promise; set before the alloy call resolves so
+         *  pause/ended handlers can await it even when play and pause fire in rapid succession */
+        pendingSession: Promise<string | null> | null;
+      };
     };
 
     /** AEP Launch satellite object */
