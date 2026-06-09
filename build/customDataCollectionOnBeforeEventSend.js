@@ -789,147 +789,7 @@ function extractPublisherDataScript(root, testMode = false) {
   );
 }
 
-// src/utils/globalState.ts
-function getPartnerState(key) {
-  var _a;
-  return (_a = window._adobePartners) == null ? void 0 : _a[key];
-}
-
 // src/scripts/data/extractListingData.ts
-var DATE_PREFIX = "Published:";
-var VERSION_PREFIX = "Version";
-var META_LIST_SELECTOR = 'ul[aria-label="meta information"]';
-var MENU_ITEM_LABEL_SELECTOR = ".spectrum-Menu-itemLabel";
-function extractProductsByHeading(heading, logger, root) {
-  var _a;
-  const headings = (root != null ? root : document).querySelectorAll("h4");
-  for (let i = 0; i < headings.length; i += 1) {
-    if (((_a = headings[i].textContent) == null ? void 0 : _a.trim()) === heading) {
-      const sibling = headings[i].nextElementSibling;
-      if (sibling && sibling.tagName === "P") {
-        const text = getTextContent(sibling);
-        logger.log(`Found ${heading} products`, text);
-        return text;
-      }
-    }
-  }
-  logger.log(`No ${heading} products section found`);
-  return "";
-}
-function splitProducts(text) {
-  return text.split(",").map((s) => s.trim()).filter(Boolean);
-}
-function extractOptionalProducts(logger, root) {
-  const byTestId = (root != null ? root : document).querySelector(
-    '[data-testid="supportedProduct-display"]'
-  );
-  if (byTestId) {
-    const text = getTextContent(byTestId);
-    if (text) {
-      logger.log("Found optional products via data-testid", text);
-      return splitProducts(text);
-    }
-  }
-  return splitProducts(extractProductsByHeading("Optional", logger, root));
-}
-function extractRequiredProducts(logger, root) {
-  return splitProducts(extractProductsByHeading("Required", logger, root));
-}
-function getMenuItemLabels(metaList) {
-  const labels = metaList.querySelectorAll(MENU_ITEM_LABEL_SELECTOR);
-  const texts = [];
-  for (let i = 0; i < labels.length; i += 1) {
-    const text = getTextContent(labels[i]);
-    if (text) {
-      texts.push(text);
-    }
-  }
-  return texts;
-}
-function extractAppType(metaList, logger) {
-  const byTestId = metaList.querySelector('[data-testid="abd-app"]');
-  if (byTestId) {
-    const label = byTestId.querySelector(MENU_ITEM_LABEL_SELECTOR);
-    const text = getTextContent(label);
-    if (text) {
-      logger.log("Found app type via data-testid", text);
-      return text;
-    }
-  }
-  logger.log("No app type found");
-  return "";
-}
-function formatDate(raw) {
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) {
-    return void 0;
-  }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-function extractPublishedDate(metaList, labels, logger) {
-  const byTestId = metaList.querySelector('[data-testid="date-display"]');
-  if (byTestId) {
-    const label = byTestId.querySelector(MENU_ITEM_LABEL_SELECTOR);
-    const text = getTextContent(label);
-    if (text) {
-      const raw = text.replace(DATE_PREFIX, "").trim();
-      const date = formatDate(raw);
-      logger.log("Found published date via data-testid", date != null ? date : raw);
-      return date;
-    }
-  }
-  for (let i = 0; i < labels.length; i += 1) {
-    if (labels[i].startsWith(DATE_PREFIX)) {
-      const raw = labels[i].replace(DATE_PREFIX, "").trim();
-      const date = formatDate(raw);
-      logger.log("Found published date via text scan", date != null ? date : raw);
-      return date;
-    }
-  }
-  logger.log("No published date found");
-  return void 0;
-}
-function extractVersion(metaList, labels, logger) {
-  const byTestId = metaList.querySelector('[data-testid="version-display"]');
-  if (byTestId) {
-    const label = byTestId.querySelector(MENU_ITEM_LABEL_SELECTOR);
-    const text = getTextContent(label);
-    if (text) {
-      const version = text.replace(/^Version\s*/i, "").trim();
-      logger.log("Found version via data-testid", version);
-      return version;
-    }
-  }
-  for (let i = 0; i < labels.length; i += 1) {
-    if (labels[i].startsWith(VERSION_PREFIX)) {
-      const version = labels[i].replace(/^Version\s*/i, "").trim();
-      logger.log("Found version via text scan", version);
-      return version;
-    }
-  }
-  logger.log("No version found");
-  return "";
-}
-function extractLanguages(metaList, logger) {
-  const items = metaList.querySelectorAll("li");
-  for (let i = 0; i < items.length; i += 1) {
-    const testId = items[i].getAttribute("data-testid") || "";
-    if (testId !== "date-display" && testId !== "version-display" && testId !== "abd-app") {
-      const label = items[i].querySelector(MENU_ITEM_LABEL_SELECTOR);
-      const text = getTextContent(label);
-      if (text) {
-        const language = text.replace(/\s+and\s+\d+\s+more\s+languages?/i, "").trim();
-        logger.log("Found language", language);
-        return language;
-      }
-    }
-  }
-  logger.log("No languages found");
-  return "";
-}
 var APP_ID_PATH_INDEX = 3;
 var APP_TYPE_PATH_INDEX = 2;
 var APPS_PATH_PREFIX = "/apps/";
@@ -943,54 +803,113 @@ function extractAppIdFromPath(path) {
   if (!appId || !APP_ID_REGEX.test(appId) || EXCLUDED_APP_TYPES.has(type)) return null;
   return appId;
 }
-function getListingDataFromCache(appId, logger) {
-  if (!appId) return null;
-  const cache = getPartnerState("listingDataCache");
-  if (!cache) {
-    logger.log("No listing data cache available");
-    return null;
+function extractFirstProductFromCard(cardRoot) {
+  var _a;
+  const footer = cardRoot.querySelector('[data-testid="app-card-footer"]');
+  if (!footer) return "";
+  const supportedItemBtn = footer.querySelector('button[aria-label="supported item"]');
+  if (!supportedItemBtn) return "";
+  const productSpan = supportedItemBtn.nextElementSibling;
+  if (!productSpan) return "";
+  for (let i = 0; i < productSpan.childNodes.length; i += 1) {
+    const node = productSpan.childNodes[i];
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = (_a = node.textContent) == null ? void 0 : _a.trim();
+      if (text) return text;
+    }
   }
-  const cached = cache[appId];
-  if (!cached) {
-    logger.log(`No cached listing data for app ID: ${appId}`);
-    return null;
-  }
-  logger.log(`Found cached listing data for app ID: ${appId}`, cached);
-  return cached;
+  return "";
 }
-function extractListingDataFromDOM(logger, root) {
-  const metaList = (root != null ? root : document).querySelector(META_LIST_SELECTOR);
-  if (!metaList) {
-    logger.log("No meta information list found in DOM");
+function extractListingDataFromCard(cardRoot, logger) {
+  var _a, _b;
+  if (!cardRoot) {
+    logger.log("No card root provided, skipping card extraction");
     return null;
   }
-  logger.log("Found meta information list in DOM");
-  const labels = getMenuItemLabels(metaList);
-  logger.log(`Found ${labels.length} menu item labels`, labels);
-  const listingData = {
-    requiredProducts: extractRequiredProducts(logger, root),
-    optionalProducts: extractOptionalProducts(logger, root),
-    appType: extractAppType(metaList, logger),
-    publishedDate: extractPublishedDate(metaList, labels, logger),
-    version: extractVersion(metaList, labels, logger),
-    language: extractLanguages(metaList, logger)
-  };
-  logger.log("Extracted listing data from DOM", listingData);
+  const appLink = cardRoot.querySelector('a[data-launchid][href^="/apps/"]');
+  if (!appLink) {
+    logger.log("No app link found in card root");
+    return null;
+  }
+  const appName = getTextContent(appLink);
+  const appId = (_b = extractAppIdFromPath((_a = appLink.getAttribute("href")) != null ? _a : "")) != null ? _b : "";
+  logger.log("Extracted app name and ID from card", { appName, appId });
+  const publisherLink = cardRoot.querySelector(
+    'a[data-launchid][href^="/publisher/"]'
+  );
+  const publisherName = getTextContent(publisherLink);
+  logger.log("Extracted publisher name from card", publisherName);
+  const firstProduct = extractFirstProductFromCard(cardRoot);
+  logger.log("Extracted first product from card", firstProduct);
+  const listingData = { appName, publisherName, appId, firstProduct };
+  logger.log("Extracted listing data from card", listingData);
   return listingData;
 }
-function extractListingDataScript(root, testMode = false) {
-  return executeScript(
-    {
-      scriptName: "Listing Data",
-      testMode,
-      testHeaderTitle: "LISTING DATA EXTRACTOR - TEST MODE",
-      onError: (error, logger) => {
-        logger.error("Unexpected error extracting listing data:", error);
-        return null;
-      }
-    },
-    (logger) => extractListingDataFromDOM(logger, root)
+function extractListingDataFromDetailPage(logger) {
+  var _a, _b;
+  const appId = extractAppIdFromPath(window.location.pathname);
+  if (!appId) {
+    logger.log("Not on a detail page (no app ID in URL), skipping detail extraction");
+    return null;
+  }
+  const h3 = document.querySelector('[data-testid="app-details-header-flex"] h3');
+  const appName = getTextContent(h3);
+  logger.log("Extracted app name from h3", appName);
+  const publisherEl = document.querySelector('[data-testid="publisherName-display"]');
+  const publisherName = getTextContent(publisherEl);
+  logger.log("Extracted publisher name from detail DOM", publisherName);
+  const productDisplay = document.querySelector(
+    '[data-testid="supportedProduct-display"]'
   );
+  const firstProduct = (_b = ((_a = getTextContent(productDisplay)) != null ? _a : "").split(",").map((s) => s.trim()).find(Boolean)) != null ? _b : "";
+  logger.log("Extracted first product from detail DOM", firstProduct);
+  const listingData = { appName, publisherName, appId, firstProduct };
+  logger.log("Extracted listing data from detail page", listingData);
+  return listingData;
+}
+
+// src/utils/listingDataCache.ts
+var CACHE_KEY2 = "_aep_listingCache";
+var TTL_MS2 = 30 * 60 * 1e3;
+function readMap2() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY2);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+function writeMap2(map) {
+  try {
+    localStorage.setItem(CACHE_KEY2, JSON.stringify(map));
+  } catch (e) {
+  }
+}
+function prune2(map) {
+  const cutoff = Date.now() - TTL_MS2;
+  const fresh = {};
+  Object.entries(map).forEach(([k, v]) => {
+    if (v && typeof v.ts === "number" && v.ts >= cutoff) {
+      fresh[k] = v;
+    }
+  });
+  return fresh;
+}
+function writeListingCache(path, data) {
+  if (!path || !data) return;
+  const map = prune2(readMap2());
+  map[path] = { data, ts: Date.now() };
+  writeMap2(map);
+}
+function readListingCache(path) {
+  if (!path) return null;
+  const map = readMap2();
+  const entry = map[path];
+  if (!entry) return null;
+  if (Date.now() - entry.ts > TTL_MS2) return null;
+  return entry.data;
 }
 
 // src/scripts/callbacks/customDataCollectionOnBeforeEventSend.ts
@@ -1268,19 +1187,17 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       const isLink = createElementMatcher("a");
       const clickedLink = event ? findInComposedPath(event, isLink) : null;
       const appPath = clickedLink ? getAttribute(clickedLink, "href") : window.location.pathname;
-      const appId = extractAppIdFromPath(appPath);
-      logger.log("Resolved app ID for listing data", { appId, appPath });
-      const listingData = (_c = getListingDataFromCache(appId, logger)) != null ? _c : extractListingDataScript(void 0, testMode);
-      logger.log("Extracted listing data", listingData);
       const partnerData = extractPartnerDataScript(testMode, cookieKeys);
       logger.log("Extracted partner data from cookie", partnerData);
-      if (!shouldProcessEventType((_d = content.xdm) == null ? void 0 : _d.eventType, ["web.webpagedetails.pageViews"], logger)) {
+      if (!shouldProcessEventType((_c = content.xdm) == null ? void 0 : _c.eventType, ["web.webpagedetails.pageViews"], logger)) {
+        const listingData2 = (_d = readListingCache(window.location.pathname)) != null ? _d : extractListingDataFromDetailPage(logger);
+        logger.log("Extracted listing data", listingData2);
         setNestedValue(
           content,
           "xdm._adobepartners",
           mergeNonNull(
             { partnerData },
-            conditionalProperties(listingData !== null, { listingData })
+            conditionalProperties(listingData2 !== null, { listingData: listingData2 })
           ),
           true
         );
@@ -1307,6 +1224,19 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
         }
       }
       logger.log("Extracted publisher data", publisherData);
+      const listingData = extractListingDataFromCard(cardRoot != null ? cardRoot : null, logger);
+      if (listingData) {
+        const writeKey = clickedLink ? (() => {
+          try {
+            return new URL(appPath, window.location.origin).pathname;
+          } catch (e) {
+            return window.location.pathname;
+          }
+        })() : window.location.pathname;
+        writeListingCache(writeKey, listingData);
+        logger.log("Cached listing data for later page view", { writeKey, listingData });
+      }
+      logger.log("Extracted listing data", listingData);
       const cardCollection = extractCardCollectionFromEvent(event, logger);
       const linkClickLabel = extractLinkDaaLl(event, logger) || content.linkName || "";
       if (linkClickLabel) {

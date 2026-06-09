@@ -36,10 +36,10 @@ import { isHostnameMatch } from '../../utils/url';
 import { extractImsDataScript } from '../data/extractImsData';
 import { extractPublisherDataScript } from '../data/extractPublisherData';
 import {
-  extractListingDataScript,
-  extractAppIdFromPath,
-  getListingDataFromCache,
+  extractListingDataFromCard,
+  extractListingDataFromDetailPage,
 } from '../data/extractListingData';
+import { writeListingCache, readListingCache } from '../../utils/listingDataCache';
 
 // Constants for card metadata extraction
 const SELECTORS = {
@@ -541,29 +541,23 @@ export default function customDataCollectionOnBeforeEventSendScript(
         ? ((event.target as Element)?.closest('[role="region"]') ?? undefined)
         : undefined;
 
-      // Resolve app ID for listing data lookup:
-      // - Link clicks: extract from the clicked link's href (destination page)
-      // - Page views: extract from the current page URL
       const isLink = createElementMatcher('a');
       const clickedLink = event ? findInComposedPath(event, isLink) : null;
       const appPath = clickedLink ? getAttribute(clickedLink, 'href') : window.location.pathname;
-      const appId = extractAppIdFromPath(appPath);
-      logger.log('Resolved app ID for listing data', { appId, appPath });
-
-      // Extract listing data: API cache first (covers browse → detail clicks),
-      // DOM extraction fallback (covers detail page reloads when cache is empty)
-      const listingData =
-        getListingDataFromCache(appId, logger) ?? extractListingDataScript(undefined, testMode);
-      logger.log('Extracted listing data', listingData);
 
       // Extract partner data from cookies/session storage (needed for ALL event types)
       const partnerData = extractPartnerDataScript(testMode, cookieKeys);
       logger.log('Extracted partner data from cookie', partnerData);
 
-      // Skip page view events for click-specific enrichment
+      // Page view path: read from card-click cache first, fall back to detail page DOM extraction.
+      // (Other scripts — SPA publisher monitor, IMS extractor — handle the remaining _adobepartners
+      // fields for page views; this callback only contributes partnerData + listingData here.)
       if (
         !shouldProcessEventType(content.xdm?.eventType, ['web.webpagedetails.pageViews'], logger)
       ) {
+        const listingData =
+          readListingCache(window.location.pathname) ?? extractListingDataFromDetailPage(logger);
+        logger.log('Extracted listing data', listingData);
         setNestedValue(
           content,
           'xdm._adobepartners',
@@ -605,6 +599,22 @@ export default function customDataCollectionOnBeforeEventSendScript(
         }
       }
       logger.log('Extracted publisher data', publisherData);
+
+      const listingData = extractListingDataFromCard(cardRoot ?? null, logger);
+      if (listingData) {
+        const writeKey = clickedLink
+          ? (() => {
+              try {
+                return new URL(appPath, window.location.origin).pathname;
+              } catch {
+                return window.location.pathname;
+              }
+            })()
+          : window.location.pathname;
+        writeListingCache(writeKey, listingData);
+        logger.log('Cached listing data for later page view', { writeKey, listingData });
+      }
+      logger.log('Extracted listing data', listingData);
 
       // Extract card collection context from event if available
       const cardCollection = extractCardCollectionFromEvent(event, logger);

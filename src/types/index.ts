@@ -71,29 +71,15 @@ export interface PublisherData {
 }
 
 /**
- * Listing metadata extracted from listing detail pages
- * Used by extractListingData
+ * Listing metadata extracted from a browse-page card or detail page DOM.
+ * Consistent 4-field shape regardless of extraction context.
+ * Used by extractListingData and customDataCollectionOnBeforeEventSend.
  */
 export interface ListingData {
-  requiredProducts: string[];
-  optionalProducts: string[];
-  appType: string;
-  publishedDate: string | undefined;
-  version: string;
-  language: string;
-}
-
-/**
- * App listing from the appregistry API response.
- * Used by listingDataApiInterceptor to cache listing data per app ID.
- */
-export interface AppRegistryListing {
-  id: string;
-  appType?: string;
-  hostApps?: string[];
-  optionalProducts?: string[];
-  publishedDate?: string;
-  version?: string;
+  appName: string;
+  publisherName: string;
+  appId: string;
+  firstProduct: string;
 }
 
 /**
@@ -176,18 +162,6 @@ declare global {
       publisherData?: PublisherData | null;
       /** URL at time publisherMonitorHooked was set — used to detect SPA navigation */
       publisherMonitorUrl?: string;
-
-      // Listing data cache (populated by listingDataApiInterceptor)
-      /** Map of app ID → ListingData from intercepted appregistry API responses */
-      listingDataCache?: Record<string, ListingData>;
-      /** Flag to prevent duplicate fetch interceptor installation */
-      listingDataInterceptorHooked?: boolean;
-      /** Base URL of the appregistry API (e.g. https://appregistry-stage.adobe.io) */
-      listingDataApiBaseUrl?: string;
-      /** Request init (headers etc.) captured from the first intercepted appregistry request */
-      listingDataApiRequestInit?: RequestInit;
-      /** Flag to prevent duplicate hover prefetcher installation */
-      listingDataHoverPrefetcherHooked?: boolean;
 
       /** Debounce timer for publisher name tracking */
       publisherNameTimer?: ReturnType<typeof setTimeout>;

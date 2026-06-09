@@ -1,237 +1,18 @@
 /**
  * Listing Data Extractor for Adobe Experience Platform (AEP)
  *
- * Primary strategy: look up cached data from the appregistry API
- * (populated by listingDataApiInterceptor).
+ * Two extraction strategies — same 4-field output shape for both:
  *
- * Fallback strategy: extract from DOM elements on listing detail pages.
- * Targets the meta information list (ul[aria-label="meta information"]) and
- * product sections (h4 headings with sibling p elements).
+ * 1. extractListingDataFromCard — browse-page card DOM (scoped to [role="region"])
+ * 2. extractListingDataFromDetailPage — detail page DOM + URL
  *
- * Returns an object matching the ListingData type.
+ * The before-event-send callback uses card extraction when a card root is
+ * available, falling back to detail page extraction for direct loads.
  */
 
-import { executeScript } from '../../utils/script.js';
 import { getTextContent } from '../../utils/dom.js';
-import { getPartnerState } from '../../utils/globalState.js';
-import type { Logger } from '../../utils/logger.js';
+import { createLogger } from '../../utils/logger.js';
 import type { ListingData } from '../../types/index.js';
-
-// Text prefixes used to identify menu item types
-const DATE_PREFIX = 'Published:';
-const VERSION_PREFIX = 'Version';
-
-// Selectors
-const META_LIST_SELECTOR = 'ul[aria-label="meta information"]';
-const MENU_ITEM_LABEL_SELECTOR = '.spectrum-Menu-itemLabel';
-
-/**
- * Extracts product list text from the <p> sibling following an <h4> with the given heading.
- * Handles pages with "Required" only, "Optional" only, or both.
- */
-function extractProductsByHeading(heading: string, logger: Logger, root?: Element): string {
-  const headings = (root ?? document).querySelectorAll<HTMLElement>('h4');
-
-  for (let i = 0; i < headings.length; i += 1) {
-    if (headings[i].textContent?.trim() === heading) {
-      const sibling = headings[i].nextElementSibling;
-      if (sibling && sibling.tagName === 'P') {
-        const text = getTextContent(sibling);
-        logger.log(`Found ${heading} products`, text);
-        return text;
-      }
-    }
-  }
-
-  logger.log(`No ${heading} products section found`);
-  return '';
-}
-
-/**
- * Splits a comma-separated products string into a trimmed array, filtering empty entries.
- */
-function splitProducts(text: string): string[] {
-  return text
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-/**
- * Extracts optional products using data-testid first, then heading fallback.
- * Returns a string array to match the AEP schema's JSONArray expectation.
- */
-function extractOptionalProducts(logger: Logger, root?: Element): string[] {
-  // Strategy 1: data-testid
-  const byTestId = (root ?? document).querySelector<HTMLElement>(
-    '[data-testid="supportedProduct-display"]'
-  );
-  if (byTestId) {
-    const text = getTextContent(byTestId);
-    if (text) {
-      logger.log('Found optional products via data-testid', text);
-      return splitProducts(text);
-    }
-  }
-
-  // Strategy 2: heading fallback
-  return splitProducts(extractProductsByHeading('Optional', logger, root));
-}
-
-/**
- * Extracts required products via heading scan (no data-testid observed).
- * Returns a string array to match the AEP schema's JSONArray expectation.
- */
-function extractRequiredProducts(logger: Logger, root?: Element): string[] {
-  return splitProducts(extractProductsByHeading('Required', logger, root));
-}
-
-/**
- * Gets all menu item label texts from the meta information list.
- */
-function getMenuItemLabels(metaList: Element): string[] {
-  const labels = metaList.querySelectorAll<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
-  const texts: string[] = [];
-
-  for (let i = 0; i < labels.length; i += 1) {
-    const text = getTextContent(labels[i]);
-    if (text) {
-      texts.push(text);
-    }
-  }
-
-  return texts;
-}
-
-/**
- * Extracts app type from the meta list via data-testid="abd-app".
- * No text-based fallback — language labels are indistinguishable by text alone.
- */
-function extractAppType(metaList: Element, logger: Logger): string {
-  const byTestId = metaList.querySelector<HTMLElement>('[data-testid="abd-app"]');
-  if (byTestId) {
-    const label = byTestId.querySelector<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
-    const text = getTextContent(label);
-    if (text) {
-      logger.log('Found app type via data-testid', text);
-      return text;
-    }
-  }
-
-  logger.log('No app type found');
-  return '';
-}
-
-/**
- * Formats a raw date string (e.g. "Mar 15, 2025") to YYYY-MM-DD.
- * Returns undefined if the date cannot be parsed.
- */
-function formatDate(raw: string): string | undefined {
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) {
-    return undefined;
-  }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-/**
- * Extracts published date from the meta list.
- * Strategy 1: data-testid="date-display" label text
- * Strategy 2: menu item starting with "Published:"
- * Returns the date in YYYY-MM-DD format, or undefined if not found or unparseable.
- * An unparseable raw string is never returned — that would fail AEP date validation.
- */
-function extractPublishedDate(
-  metaList: Element,
-  labels: string[],
-  logger: Logger
-): string | undefined {
-  // Strategy 1: data-testid
-  const byTestId = metaList.querySelector<HTMLElement>('[data-testid="date-display"]');
-  if (byTestId) {
-    const label = byTestId.querySelector<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
-    const text = getTextContent(label);
-    if (text) {
-      const raw = text.replace(DATE_PREFIX, '').trim();
-      const date = formatDate(raw);
-      logger.log('Found published date via data-testid', date ?? raw);
-      return date;
-    }
-  }
-
-  // Strategy 2: text scan
-  for (let i = 0; i < labels.length; i += 1) {
-    if (labels[i].startsWith(DATE_PREFIX)) {
-      const raw = labels[i].replace(DATE_PREFIX, '').trim();
-      const date = formatDate(raw);
-      logger.log('Found published date via text scan', date ?? raw);
-      return date;
-    }
-  }
-
-  logger.log('No published date found');
-  return undefined;
-}
-
-/**
- * Extracts version from the meta list.
- * Strategy 1: data-testid="version-display" label text
- * Strategy 2: menu item starting with "Version"
- * Returns the version number only (strips "Version " prefix).
- */
-function extractVersion(metaList: Element, labels: string[], logger: Logger): string {
-  // Strategy 1: data-testid
-  const byTestId = metaList.querySelector<HTMLElement>('[data-testid="version-display"]');
-  if (byTestId) {
-    const label = byTestId.querySelector<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
-    const text = getTextContent(label);
-    if (text) {
-      const version = text.replace(/^Version\s*/i, '').trim();
-      logger.log('Found version via data-testid', version);
-      return version;
-    }
-  }
-
-  // Strategy 2: text scan
-  for (let i = 0; i < labels.length; i += 1) {
-    if (labels[i].startsWith(VERSION_PREFIX)) {
-      const version = labels[i].replace(/^Version\s*/i, '').trim();
-      logger.log('Found version via text scan', version);
-      return version;
-    }
-  }
-
-  logger.log('No version found');
-  return '';
-}
-
-/**
- * Extracts language from the meta list by DOM elimination.
- * The language <li> is the one without a recognized data-testid (date-display, version-display, abd-app).
- * Takes only the first language, trimming "and X more language(s)" suffix.
- */
-function extractLanguages(metaList: Element, logger: Logger): string {
-  const items = metaList.querySelectorAll<HTMLElement>('li');
-
-  for (let i = 0; i < items.length; i += 1) {
-    const testId = items[i].getAttribute('data-testid') || '';
-    if (testId !== 'date-display' && testId !== 'version-display' && testId !== 'abd-app') {
-      const label = items[i].querySelector<HTMLElement>(MENU_ITEM_LABEL_SELECTOR);
-      const text = getTextContent(label);
-      if (text) {
-        const language = text.replace(/\s+and\s+\d+\s+more\s+languages?/i, '').trim();
-        logger.log('Found language', language);
-        return language;
-      }
-    }
-  }
-
-  logger.log('No languages found');
-  return '';
-}
 
 // ============================================================================
 // APP ID EXTRACTION
@@ -245,25 +26,18 @@ function extractLanguages(metaList: Element, logger: Logger): string {
  * Detail pages have an alphanumeric app ID at index 3 (e.g. "602632", "ab4652qt68").
  * Browse/listing pages omit the ID segment entirely (e.g. "/apps/ec", "/apps/ec?product=All").
  *
- * cc-type apps are not supported by the appregistry detail endpoint
- * (/myxchng/v2/apps/{id}), so they are excluded from prefetching and
- * fall through to DOM extraction instead.
+ * cc-type apps are not supported by the appregistry detail endpoint so they are
+ * excluded. browse and integrations are category/listing URLs, not detail pages.
  */
 const APP_ID_PATH_INDEX = 3;
 const APP_TYPE_PATH_INDEX = 2;
 const APPS_PATH_PREFIX = '/apps/';
 const APP_ID_REGEX = /^[a-zA-Z0-9]+$/;
-// 'cc' is excluded: not supported by the appregistry detail endpoint.
-// 'browse' is excluded: /apps/browse/{type} is a category listing page, not a detail page.
-// 'integrations' is excluded: served by a different endpoint; /myxchng/v2/apps/{id} 404s.
 const EXCLUDED_APP_TYPES = new Set(['cc', 'browse', 'integrations']);
 
 /**
- * Extracts the app ID from a URL path like /apps/ec/602632/autodx-3izw1
- * or /apps/ec/ab4652qt68/abd-ab4652qt68mcr.
- * Returns null if the path does not match the expected pattern, if the
- * ID segment is absent or not alphanumeric (indicating a browse/listing page),
- * or if the app type is not supported by the appregistry detail endpoint.
+ * Extracts the app ID from a URL path like /apps/ec/602632/autodx-3izw1.
+ * Returns null if the path does not match the expected pattern or app type is unsupported.
  */
 export function extractAppIdFromPath(path: string): string | null {
   if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
@@ -275,90 +49,114 @@ export function extractAppIdFromPath(path: string): string | null {
 }
 
 // ============================================================================
-// CACHE LOOKUP
+// CARD EXTRACTION (browse-page clicks)
 // ============================================================================
 
 /**
- * Looks up listing data from the API cache by app ID.
- * Returns null if the cache is empty or has no entry for this ID.
+ * Extracts the first visible product name from the card footer.
+ * The product name is the first text node of the span that follows
+ * button[aria-label="supported item"] inside [data-testid="app-card-footer"].
  */
-export function getListingDataFromCache(appId: string | null, logger: Logger): ListingData | null {
-  if (!appId) return null;
+function extractFirstProductFromCard(cardRoot: Element): string {
+  const footer = cardRoot.querySelector('[data-testid="app-card-footer"]');
+  if (!footer) return '';
 
-  const cache = getPartnerState('listingDataCache');
-  if (!cache) {
-    logger.log('No listing data cache available');
-    return null;
+  const supportedItemBtn = footer.querySelector('button[aria-label="supported item"]');
+  if (!supportedItemBtn) return '';
+
+  const productSpan = supportedItemBtn.nextElementSibling;
+  if (!productSpan) return '';
+
+  for (let i = 0; i < productSpan.childNodes.length; i += 1) {
+    const node = productSpan.childNodes[i];
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent?.trim();
+      if (text) return text;
+    }
   }
 
-  const cached = cache[appId];
-  if (!cached) {
-    logger.log(`No cached listing data for app ID: ${appId}`);
-    return null;
-  }
-
-  logger.log(`Found cached listing data for app ID: ${appId}`, cached);
-  return cached;
+  return '';
 }
 
-// ============================================================================
-// DOM EXTRACTION (FALLBACK)
-// ============================================================================
-
 /**
- * Extracts listing data from DOM elements on a detail page.
- * Returns null if the meta information list is not present.
+ * Extracts listing data from a browse-page card element.
+ * Returns null if cardRoot is not provided or the app link is not found
+ * (indicating the click was not on an app card).
  */
-function extractListingDataFromDOM(logger: Logger, root?: Element): ListingData | null {
-  const metaList = (root ?? document).querySelector<HTMLElement>(META_LIST_SELECTOR);
-
-  if (!metaList) {
-    logger.log('No meta information list found in DOM');
+export function extractListingDataFromCard(
+  cardRoot: Element | null | undefined,
+  logger: ReturnType<typeof createLogger>
+): ListingData | null {
+  if (!cardRoot) {
+    logger.log('No card root provided, skipping card extraction');
     return null;
   }
 
-  logger.log('Found meta information list in DOM');
-  const labels = getMenuItemLabels(metaList);
-  logger.log(`Found ${labels.length} menu item labels`, labels);
+  const appLink = cardRoot.querySelector<HTMLAnchorElement>('a[data-launchid][href^="/apps/"]');
+  if (!appLink) {
+    logger.log('No app link found in card root');
+    return null;
+  }
 
-  const listingData: ListingData = {
-    requiredProducts: extractRequiredProducts(logger, root),
-    optionalProducts: extractOptionalProducts(logger, root),
-    appType: extractAppType(metaList, logger),
-    publishedDate: extractPublishedDate(metaList, labels, logger),
-    version: extractVersion(metaList, labels, logger),
-    language: extractLanguages(metaList, logger),
-  };
+  const appName = getTextContent(appLink);
+  const appId = extractAppIdFromPath(appLink.getAttribute('href') ?? '') ?? '';
+  logger.log('Extracted app name and ID from card', { appName, appId });
 
-  logger.log('Extracted listing data from DOM', listingData);
+  const publisherLink = cardRoot.querySelector<HTMLAnchorElement>(
+    'a[data-launchid][href^="/publisher/"]'
+  );
+  const publisherName = getTextContent(publisherLink);
+  logger.log('Extracted publisher name from card', publisherName);
+
+  const firstProduct = extractFirstProductFromCard(cardRoot);
+  logger.log('Extracted first product from card', firstProduct);
+
+  const listingData: ListingData = { appName, publisherName, appId, firstProduct };
+  logger.log('Extracted listing data from card', listingData);
   return listingData;
 }
 
 // ============================================================================
-// MAIN ENTRY POINT
+// DETAIL PAGE EXTRACTION (direct loads / page views)
 // ============================================================================
 
 /**
- * Standalone entry point for the listing data extractor (deployed as a data element).
- * Extracts listing data from DOM only — no API cache lookup.
+ * Extracts listing data from a detail page DOM and URL.
+ * Returns null if not on a detail page (no app ID in the current URL path).
  *
- * @param root - Optional DOM root to scope the extraction
- * @param testMode - Set to true for console testing
+ * Selectors target [data-testid="app-details-header-flex"]:
+ *   appName    — h3 inside the header
+ *   publisherName — span sibling immediately after the h3's wrapper div
+ *   firstProduct  — first comma-separated value in [data-testid="supportedProduct-display"]
  */
-export function extractListingDataScript(
-  root?: Element,
-  testMode: boolean = false
+export function extractListingDataFromDetailPage(
+  logger: ReturnType<typeof createLogger>
 ): ListingData | null {
-  return executeScript(
-    {
-      scriptName: 'Listing Data',
-      testMode,
-      testHeaderTitle: 'LISTING DATA EXTRACTOR - TEST MODE',
-      onError: (error, logger) => {
-        logger.error('Unexpected error extracting listing data:', error);
-        return null;
-      },
-    },
-    (logger) => extractListingDataFromDOM(logger, root)
+  const appId = extractAppIdFromPath(window.location.pathname);
+  if (!appId) {
+    logger.log('Not on a detail page (no app ID in URL), skipping detail extraction');
+    return null;
+  }
+
+  const h3 = document.querySelector<HTMLElement>('[data-testid="app-details-header-flex"] h3');
+  const appName = getTextContent(h3);
+  logger.log('Extracted app name from h3', appName);
+
+  const publisherEl = document.querySelector<HTMLElement>('[data-testid="publisherName-display"]');
+  const publisherName = getTextContent(publisherEl);
+  logger.log('Extracted publisher name from detail DOM', publisherName);
+
+  const productDisplay = document.querySelector<HTMLElement>(
+    '[data-testid="supportedProduct-display"]'
   );
+  const firstProduct =
+    (getTextContent(productDisplay) ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .find(Boolean) ?? '';
+  logger.log('Extracted first product from detail DOM', firstProduct);
+
+  const listingData: ListingData = { appName, publisherName, appId, firstProduct };
+  logger.log('Extracted listing data from detail page', listingData);
+  return listingData;
 }
