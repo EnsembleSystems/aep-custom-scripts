@@ -61,21 +61,31 @@ function extractFirstProductFromCard(cardRoot: Element): string {
   const footer = cardRoot.querySelector('[data-testid="app-card-footer"]');
   if (!footer) return '';
 
+  // When a product icon is rendered, it appears as button[aria-label="supported item"]
+  // immediately before the span containing the product name text.
   const supportedItemBtn = footer.querySelector('button[aria-label="supported item"]');
-  if (!supportedItemBtn) return '';
-
-  const productSpan = supportedItemBtn.nextElementSibling;
-  if (!productSpan) return '';
-
-  for (let i = 0; i < productSpan.childNodes.length; i += 1) {
-    const node = productSpan.childNodes[i];
-    if (node.nodeType === Node.TEXT_NODE) {
-      const text = node.textContent?.trim();
-      if (text) return text;
+  if (supportedItemBtn) {
+    const productSpan = supportedItemBtn.nextElementSibling;
+    if (productSpan) {
+      for (let i = 0; i < productSpan.childNodes.length; i += 1) {
+        const node = productSpan.childNodes[i];
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = node.textContent?.trim();
+          if (text) return text;
+        }
+      }
     }
   }
 
-  return '';
+  // Fallback: no icon button present — product name is a text node inside a span in the footer.
+  return Array.from(footer.querySelectorAll('span')).reduce<string>((found, span) => {
+    if (found) return found;
+    return Array.from(span.childNodes).reduce<string>((inner, node) => {
+      if (inner) return inner;
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent?.trim() ?? '';
+      return '';
+    }, '');
+  }, '');
 }
 
 /**

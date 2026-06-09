@@ -28,17 +28,27 @@ function extractFirstProductFromCard(cardRoot) {
   const footer = cardRoot.querySelector('[data-testid="app-card-footer"]');
   if (!footer) return "";
   const supportedItemBtn = footer.querySelector('button[aria-label="supported item"]');
-  if (!supportedItemBtn) return "";
-  const productSpan = supportedItemBtn.nextElementSibling;
-  if (!productSpan) return "";
-  for (let i = 0; i < productSpan.childNodes.length; i += 1) {
-    const node = productSpan.childNodes[i];
-    if (node.nodeType === Node.TEXT_NODE) {
-      const text = (_a = node.textContent) == null ? void 0 : _a.trim();
-      if (text) return text;
+  if (supportedItemBtn) {
+    const productSpan = supportedItemBtn.nextElementSibling;
+    if (productSpan) {
+      for (let i = 0; i < productSpan.childNodes.length; i += 1) {
+        const node = productSpan.childNodes[i];
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = (_a = node.textContent) == null ? void 0 : _a.trim();
+          if (text) return text;
+        }
+      }
     }
   }
-  return "";
+  return Array.from(footer.querySelectorAll("span")).reduce((found, span) => {
+    if (found) return found;
+    return Array.from(span.childNodes).reduce((inner, node) => {
+      var _a2, _b;
+      if (inner) return inner;
+      if (node.nodeType === Node.TEXT_NODE) return (_b = (_a2 = node.textContent) == null ? void 0 : _a2.trim()) != null ? _b : "";
+      return "";
+    }, "");
+  }, "");
 }
 function extractListingDataFromCard(cardRoot, logger) {
   var _a, _b;
