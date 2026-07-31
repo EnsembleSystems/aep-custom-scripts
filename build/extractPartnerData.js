@@ -222,6 +222,11 @@ function hasProperty(value, property) {
 // src/utils/constants.ts
 var DEFAULT_COOKIE_KEYS = ["partner_data", "partner_info"];
 var EXCHANGE_SESSION_STORAGE_KEY = "adobeid_ims_profile/exchangeweb2/false/AdobeID,additional_info.ownerOrg,additional_info.projectedProductContext,additional_info.roles,adobeio.appregistry.read,adobeio_api,ee.GROUP_ADPEXG,gnav,isv-installation-service.read,isv-installation-service.write,openid,pps.read,read_organizations,service_principals.read,service_principals.write,unified_dev_portal";
+var DEVELOPER_SESSION_STORAGE_KEY = "adobeid_ims_profile/adp-dd-web/false/AdobeID,additional_info.projectedProductContext,additional_info.roles,adobeio.appregistry.read,adobeio_api,gnav,openid,read_organizations,read_pc.dma_bullseye,session,uds_read,uds_write";
+var IMS_PROFILE_SESSION_STORAGE_KEYS = [
+  EXCHANGE_SESSION_STORAGE_KEY,
+  DEVELOPER_SESSION_STORAGE_KEY
+];
 
 // src/utils/storage.ts
 function getStorageItem(key) {
@@ -240,6 +245,16 @@ function getStorageItem(key) {
 var PROPERTIES_TO_REMOVE = ["latestAgreementAcceptedVersion"];
 var MAGE_CACHE_STORAGE_KEY = "mage-cache-storage";
 var SESSION_STORAGE_FIELDS = ["email", "first_name", "last_name"];
+var BOOLEAN_FIELDS = ["isAdmin", "primaryContact", "latestAgreementAccepted"];
+function coerceBooleanFields(data) {
+  const result = __spreadValues({}, data);
+  BOOLEAN_FIELDS.forEach((field) => {
+    if (typeof result[field] === "string") {
+      result[field] = result[field] === "true";
+    }
+  });
+  return result;
+}
 function extractFromCookie(key, logger) {
   return extractData({
     source: () => getCookie(key),
@@ -282,7 +297,10 @@ function extractPartnerDataScript(testMode = false, cookieKeys = DEFAULT_COOKIE_
       }
     },
     (logger) => {
-      const sessionData = extractFromSessionStorage(EXCHANGE_SESSION_STORAGE_KEY, logger);
+      const sessionData = IMS_PROFILE_SESSION_STORAGE_KEYS.reduce(
+        (found, key) => found != null ? found : extractFromSessionStorage(key, logger),
+        null
+      );
       const mergedData = cookieKeys.reduce(
         (acc, key) => mergeNonNull(acc, extractFromCookie(key, logger)),
         mergeNonNull(sessionData)
@@ -298,8 +316,9 @@ function extractPartnerDataScript(testMode = false, cookieKeys = DEFAULT_COOKIE_
         logger.log("No partner data found in cookies, session storage, or localStorage");
         return null;
       }
-      logger.log("Found partner data", mergedData);
-      return mergedData;
+      const finalData = coerceBooleanFields(mergedData);
+      logger.log("Found partner data", finalData);
+      return finalData;
     }
   );
 }

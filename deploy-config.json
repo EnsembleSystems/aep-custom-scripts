@@ -1,0 +1,149 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Maps built AEP scripts to Launch resources (Data Elements, Rules, Extensions) for automated deployment",
+  "environments": {
+    "dev": {
+      "propertyId": "PR2e6c918ddbcb46e2b3e03f0b3691c1f2",
+      "resources": [
+        {
+          "script": "extractAttendeeData",
+          "type": "data_element",
+          "resourceId": "DEdc154c9433574cd794a668d07e77b2a6",
+          "comment": "Data Element for extracting attendee data"
+        },
+        {
+          "script": "extractPublisherData",
+          "type": "data_element",
+          "resourceId": "DE43127ec3238d4b1581c78fb08a534ebe",
+          "comment": "Data Element for extracting publisher data",
+          "name": "publisherData"
+        },
+        {
+          "script": "extractPartnerData",
+          "type": "data_element",
+          "resourceId": "DE5247ae84410340aabcf924eb5d8d0ea9",
+          "comment": "Data Element for extracting partner data"
+        },
+        {
+          "script": "extractPartnerData",
+          "type": "data_element",
+          "resourceId": "DE3af22aa16904412682bb00e30bda737e",
+          "comment": "Data Element for extracting partner data"
+        },
+        {
+          "script": "extractImsData",
+          "type": "data_element",
+          "resourceId": "DEe8df7d42376d4bedbb8528a4f5c08d2c",
+          "comment": "Data Element for extracting IMS data"
+        },
+        {
+          "script": "fetchEventData",
+          "type": "rule_action",
+          "ruleId": "RL11d281a1166b436982ba2cc2335ffb5c",
+          "ruleComponentId": "RC65dd5d7523bc40f1981316b46a68fce0",
+          "comment": "Rule action to fetch event data"
+        },
+        {
+          "script": "customDataCollectionOnBeforeEventSend",
+          "type": "extension",
+          "extensionId": "EX5d92af18b9104d9d8b5af20bd1f1a6a9",
+          "settingsPath": "instances.0.onBeforeEventSend",
+          "comment": "WebSDK Extension - Before Event Send callback"
+        },
+        {
+          "script": "customDataCollectionOnFilterClickCallback",
+          "type": "extension",
+          "extensionId": "EX5d92af18b9104d9d8b5af20bd1f1a6a9",
+          "settingsPath": "instances.0.clickCollection.filterClickDetails",
+          "comment": "WebSDK Extension - Click Filter callback"
+        },
+        {
+          "script": "searchUrlMonitor",
+          "type": "rule_event",
+          "ruleId": "RL78c7417436fe4c75826c7f503b9eca20",
+          "ruleComponentId": "RC01a44cb222094a3e81d37aff91dd5fba",
+          "comment": "Rule action to install URL monitor"
+        },
+        {
+          "script": "searchConditionEntry",
+          "type": "rule_condition",
+          "ruleId": "RL5e218c66453c437999a58729d260a35f",
+          "ruleComponentId": "RC30269156b02b4d56a84445b1cf63f84e",
+          "comment": "Rule condition to check entry search condition"
+        },
+        {
+          "script": "searchTrackerEntry",
+          "type": "rule_action",
+          "ruleId": "RL5e218c66453c437999a58729d260a35f",
+          "ruleComponentId": "RC9c227686525b479789c0c09133db1a72",
+          "comment": "Rule action to track entry search"
+        },
+        {
+          "script": "searchTrackerDynamic",
+          "type": "rule_action",
+          "ruleId": "RLe76ce12228254534b31afebe8cd6972b",
+          "ruleComponentId": "RCec170e0e5e874d1ca2e4c717763619ce",
+          "comment": "Rule action to track dynamic search"
+        },
+        {
+          "script": "searchVariableSetter",
+          "type": "rule_action",
+          "ruleId": "RL5ad76339e1094340a84194354d0a3408",
+          "ruleComponentId": "RC9bcc312e9a6147448a8cbc60622ead4c",
+          "comment": "Rule action to set search variable"
+        },
+        {
+          "script": "spaPageViewTitleMonitor",
+          "type": "rule_action",
+          "ruleId": "RL806b1e9a52ba42578e85cd0443ff1f7d",
+          "ruleComponentId": "RC99f992dcaaba4c20a24f2c5947c66536",
+          "comment": "Rule action to monitor page view title"
+        },
+        {
+          "script": "spaPageViewTitleTracker",
+          "type": "rule_action",
+          "ruleId": "RL20ea51fa9dc14b5fb2dc5d25823eb3fb",
+          "ruleComponentId": "RCfa9782b41e154194958bdbde24632382",
+          "comment": "Rule action to track page view"
+        },
+        {
+          "script": "spaPublisherNameMonitor",
+          "type": "rule_action",
+          "ruleId": "RL60b1a10286b3402990d966ffb669bc8a",
+          "ruleComponentId": "RCb047344972bd4a68902a16930ab54025",
+          "comment": "Rule action to monitor publisher name",
+          "name": "SPA | PublisherName - Monitor"
+        },
+        {
+          "script": "spaPublisherNameTracker",
+          "type": "rule_action",
+          "ruleId": "RL2bd321fcb1e04009ada2d5dac9ec1b0e",
+          "ruleComponentId": "RC7cc228d513294869a542e4bf08b88bcc",
+          "comment": "Rule action to track publisher name"
+        },
+        {
+          "script": "extractListingData",
+          "type": "data_element",
+          "resourceId": "DEa65c5cc6e3aa49489f5002438b82c5b4",
+          "comment": "Data Element to extract listing data for AEP tracking",
+          "name": "listingData"
+        },
+        {
+          "script": "listingDataHoverPrefetcher",
+          "type": "rule_action",
+          "ruleId": "RL9b6f884eee8b4a5082ddef30f387ab9d",
+          "ruleComponentId": "RL9b6f884eee8b4a5082ddef30f387ab9d",
+          "comment": "Rule condition to check if listing data is present for AEP tracking",
+          "name": "Listing Data Interceptor"
+        },
+        {
+          "script": "aepTrackEventHandler",
+          "type": "rule_action",
+          "ruleId": "RL14d1c372a8ee4c5eb8fe404d2cf706f3",
+          "ruleComponentId": "RC74e70412b7dd4e4185dea51acd7aa911",
+          "comment": "Rule action to track custom AEP track event"
+        }
+      ]
+    }
+  }
+}

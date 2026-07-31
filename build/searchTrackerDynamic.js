@@ -111,7 +111,8 @@ var MAX_FILTER_VALUE_LENGTH = 1e3;
 var SEARCH_TRACKING_EVENT = "searchCommit";
 var SEARCH_SOURCES = {
   ENTRY: "entry",
-  DYNAMIC: "url"
+  DYNAMIC: "url",
+  FILTER: "filter"
 };
 
 // src/utils/searchUrlParser.ts

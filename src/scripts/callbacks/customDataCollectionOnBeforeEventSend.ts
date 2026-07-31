@@ -21,7 +21,6 @@ import { extractPartnerDataScript } from '../data/extractPartnerData';
 import {
   getAttribute,
   getTextContent,
-  queryShadow,
   findInComposedPath,
   createElementMatcher,
   extractStructuredAttribute,
@@ -29,12 +28,18 @@ import {
 import { getStorageItem } from '../../utils/storage';
 import logEventInfo, { shouldProcessEventType } from '../../utils/events';
 import { setNestedValue, conditionalProperties, mergeNonNull } from '../../utils/object';
+import { writePublisherCache, readPublisherCache } from '../../utils/publisherDataCache';
 import type { PartnerCardCtx, CheckoutData, CartItem, LaunchEventContent } from '../../types';
 import { createLogger } from '../../utils/logger';
 import { DEFAULT_COOKIE_KEYS, ATTENDEE_STORAGE_KEY } from '../../utils/constants';
 import { isHostnameMatch } from '../../utils/url';
 import { extractImsDataScript } from '../data/extractImsData';
 import { extractPublisherDataScript } from '../data/extractPublisherData';
+import {
+  extractListingDataFromCard,
+  extractListingDataFromDetailPage,
+} from '../data/extractListingData';
+import { writeListingCache, readListingCache } from '../../utils/listingDataCache';
 
 // Constants for card metadata extraction
 const SELECTORS = {
@@ -109,9 +114,7 @@ function extractWrapperContext(
   }
   const sectionID = getAttribute(wrapper.parentElement, ATTRIBUTES.DAA_LH);
 
-  // Get filter context from shadow DOM
-  const { shadowRoot } = wrapper as Element & { shadowRoot?: ShadowRoot };
-  const partnerCardsElement = shadowRoot?.querySelector(SELECTORS.PARTNER_CARDS);
+  const partnerCardsElement = wrapper.querySelector(SELECTORS.PARTNER_CARDS);
   const filterContext = getAttribute(partnerCardsElement, ATTRIBUTES.DAA_LH);
 
   if (!sectionID) {
@@ -147,11 +150,11 @@ function extractCardTitle(
   cardElement: Element,
   logger: ReturnType<typeof createLogger>
 ): string | null {
-  const cardTitleElement = queryShadow(cardElement, SELECTORS.CARD_TITLE);
+  const cardTitleElement = cardElement.querySelector(SELECTORS.CARD_TITLE);
   const cardTitle = getTextContent(cardTitleElement);
 
   if (!cardTitle) {
-    logger.error('Card title not found in shadow DOM');
+    logger.error('Card title not found in light DOM');
     return null;
   }
 
@@ -164,7 +167,7 @@ function extractCardTitle(
  * @returns CTA text from daa-ll attribute
  */
 function extractCtaText(cardElement: Element): string {
-  const firstLink = queryShadow(cardElement, SELECTORS.FIRST_LINK);
+  const firstLink = cardElement.querySelector(SELECTORS.FIRST_LINK);
   return getAttribute(firstLink, ATTRIBUTES.DAA_LL);
 }
 
@@ -183,10 +186,14 @@ export function extractLinkDaaLl(
     logger.log('No event provided, returning empty string');
     return '';
   }
-  const isLink = createElementMatcher('a');
-  const linkElement = findInComposedPath(event, isLink);
-  logger.log('Found link element', linkElement);
-  const daaLlValue = getAttribute(linkElement, ATTRIBUTES.DAA_LL);
+  // Search for the first element in the composed path that carries daa-ll, regardless
+  // of tag name. This handles shadow DOM components (e.g. sp-action-button) where the
+  // actual click target is an inner anchor with no daa-ll, while daa-ll lives on the
+  // host custom element in the light DOM.
+  const hasDaaLl = (el: Element) => !!el.getAttribute(ATTRIBUTES.DAA_LL);
+  const labelSource = findInComposedPath(event, hasDaaLl);
+  logger.log('Found daa-ll source element', labelSource);
+  const daaLlValue = getAttribute(labelSource, ATTRIBUTES.DAA_LL);
   logger.log('daa-ll value', daaLlValue);
   return daaLlValue;
 }
@@ -528,10 +535,38 @@ export default function customDataCollectionOnBeforeEventSendScript(
         setNestedValue(content, 'xdm.web.webPageDetails.viewName', pageName, true);
       }
 
-      // Skip page view events for partner data enrichment
+      // Scope DOM queries to clicked card if available (listing page),
+      // fall back to global scan (detail page has only one publisher)
+      const cardRoot = event
+        ? ((event.target as Element)?.closest('[role="region"]') ?? undefined)
+        : undefined;
+
+      const isLink = createElementMatcher('a');
+      const clickedLink = event ? findInComposedPath(event, isLink) : null;
+      const appPath = clickedLink ? getAttribute(clickedLink, 'href') : window.location.pathname;
+
+      // Extract partner data from cookies/session storage (needed for ALL event types)
+      const partnerData = extractPartnerDataScript(testMode, cookieKeys);
+      logger.log('Extracted partner data from cookie', partnerData);
+
+      // Page view path: read from card-click cache first, fall back to detail page DOM extraction.
+      // (Other scripts — SPA publisher monitor, IMS extractor — handle the remaining _adobepartners
+      // fields for page views; this callback only contributes partnerData + listingData here.)
       if (
         !shouldProcessEventType(content.xdm?.eventType, ['web.webpagedetails.pageViews'], logger)
       ) {
+        const listingData =
+          readListingCache(window.location.pathname) ?? extractListingDataFromDetailPage(logger);
+        logger.log('Extracted listing data', listingData);
+        setNestedValue(
+          content,
+          'xdm._adobepartners',
+          mergeNonNull(
+            { partnerData: partnerData as Record<string, never> },
+            conditionalProperties(listingData !== null, { listingData })
+          ),
+          true
+        );
         return content;
       }
 
@@ -539,19 +574,53 @@ export default function customDataCollectionOnBeforeEventSendScript(
       const imsData = extractImsDataScript(testMode);
       logger.log('Extracted IMS data from localStorage', imsData);
 
-      // Extract partner data from cookies
-      const partnerData = extractPartnerDataScript(testMode, cookieKeys);
-      logger.log('Extracted partner data from cookie', partnerData);
+      // Direct DOM extraction first. Cache successful results in localStorage
+      // keyed by the destination path so the next event for that page (e.g.
+      // pageView on an integration detail page where the publisher h4 hasn't
+      // rendered yet) can fall back. Survives reloads, new tabs, direct loads.
+      let publisherData = extractPublisherDataScript(cardRoot, testMode);
+      if (publisherData) {
+        const writeKey = clickedLink
+          ? (() => {
+              try {
+                return new URL(appPath, window.location.origin).pathname;
+              } catch {
+                return window.location.pathname;
+              }
+            })()
+          : window.location.pathname;
+        writePublisherCache(writeKey, publisherData);
+        logger.log('Cached publisher data for later events', { writeKey, publisherData });
+      } else {
+        const cached = readPublisherCache(window.location.pathname);
+        if (cached) {
+          publisherData = cached;
+          logger.log('Using cached publisher data from localStorage', publisherData);
+        }
+      }
+      logger.log('Extracted publisher data', publisherData);
 
-      // Extract publisher data from localStorage
-      const publisherData = extractPublisherDataScript(testMode);
-      logger.log('Extracted publisher data from localStorage', publisherData);
+      const listingData = extractListingDataFromCard(cardRoot ?? null, logger);
+      if (listingData) {
+        const writeKey = clickedLink
+          ? (() => {
+              try {
+                return new URL(appPath, window.location.origin).pathname;
+              } catch {
+                return window.location.pathname;
+              }
+            })()
+          : window.location.pathname;
+        writeListingCache(writeKey, listingData);
+        logger.log('Cached listing data for later page view', { writeKey, listingData });
+      }
+      logger.log('Extracted listing data', listingData);
 
       // Extract card collection context from event if available
       const cardCollection = extractCardCollectionFromEvent(event, logger);
 
       // Extract daa-ll from any clicked link
-      const linkClickLabel = extractLinkDaaLl(event, logger);
+      const linkClickLabel = extractLinkDaaLl(event, logger) || (content.linkName as string) || '';
       if (linkClickLabel) {
         logger.log('Extracted link daa-ll', linkClickLabel);
       }
@@ -580,7 +649,8 @@ export default function customDataCollectionOnBeforeEventSendScript(
           conditionalProperties(attendeeData !== null, { attendeeData }),
           conditionalProperties(publisherData !== null, {
             publisherData: publisherData as unknown as Record<string, never>,
-          })
+          }),
+          conditionalProperties(listingData !== null, { listingData })
         ),
         true
       );

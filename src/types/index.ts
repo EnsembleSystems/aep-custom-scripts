@@ -67,6 +67,19 @@ export interface ImsData {
 export interface PublisherData {
   publisherID: string;
   description: string;
+  partnerLevel: string;
+}
+
+/**
+ * Listing metadata extracted from a browse-page card or detail page DOM.
+ * Consistent 4-field shape regardless of extraction context.
+ * Used by extractListingData and customDataCollectionOnBeforeEventSend.
+ */
+export interface ListingData {
+  appName: string;
+  publisherName: string;
+  appId: string;
+  firstProduct: string;
 }
 
 /**
@@ -85,6 +98,7 @@ export interface LaunchEventContent {
       Checkout?: CheckoutData;
       eventData?: unknown;
       attendeeData?: unknown;
+      listingData?: unknown;
     };
     [key: string]: unknown;
   };
@@ -94,6 +108,9 @@ export interface LaunchEventContent {
 // Extend Window interface to include Adobe Partners namespace
 declare global {
   interface Window {
+    /** AEP Web SDK alloy function */
+    alloy?: (command: string, options?: Record<string, unknown>) => Promise<unknown>;
+
     _adobePartners?: {
       // Event data (from fetchEventData/getEventData)
       eventData?: {
@@ -123,6 +140,8 @@ declare global {
       searchPayload?: import('../utils/searchUrlParser.js').SearchPayload;
       /** Debounce timer for dynamic search tracking */
       searchUrlTimer?: ReturnType<typeof setTimeout>;
+      /** Debounce timer for custom event search tracking */
+      searchEventTimer?: ReturnType<typeof setTimeout>;
       /** Last tracked search key for deduplication */
       lastSearchKey?: string;
       /** Flag to prevent duplicate URL hook installation */
@@ -139,10 +158,31 @@ declare global {
       publisherMonitorTimeout?: ReturnType<typeof setTimeout>;
       /** Publisher name detected by the observer */
       publisherName?: string;
+      /** Full publisher data stored after spaPublisherNameMonitor fires */
+      publisherData?: PublisherData | null;
+      /** URL at time publisherMonitorHooked was set — used to detect SPA navigation */
+      publisherMonitorUrl?: string;
+
       /** Debounce timer for publisher name tracking */
       publisherNameTimer?: ReturnType<typeof setTimeout>;
       /** Last tracked publisher name key for deduplication */
       lastPublisherNameKey?: string;
+
+      // Media session tracking
+      /** Active alloy media session state */
+      mediaSession?: {
+        /** Alloy session ID returned by createMediaSession; null between sessions */
+        sessionID: string | null;
+        /** Active ping interval; null when not playing */
+        pingInterval: ReturnType<typeof setInterval> | null;
+        /** Whether the video is currently playing */
+        isPlaying: boolean;
+        /** True after the MutationObserver is installed — prevents duplicates */
+        observerHooked: boolean;
+        /** In-flight createMediaSession promise; set before the alloy call resolves so
+         *  pause/ended handlers can await it even when play and pause fire in rapid succession */
+        pendingSession: Promise<string | null> | null;
+      };
     };
 
     /** AEP Launch satellite object */

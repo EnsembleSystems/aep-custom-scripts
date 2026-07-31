@@ -107,11 +107,10 @@ function setNestedProperty(obj, path, value) {
 
 // Deploy to Data Element
 async function deployToDataElement(client, resource, scriptContent, dryRun) {
-  const { resourceId, script } = resource;
-  const name = `${script}.js`;
+  const { resourceId } = resource;
 
   if (dryRun) {
-    console.log(`   🔍 DRY RUN - Would update Data Element: ${resourceId} (name: ${name})`);
+    console.log(`   🔍 DRY RUN - Would update Data Element: ${resourceId}`);
     return { success: true, dryRun: true };
   }
 
@@ -128,6 +127,7 @@ async function deployToDataElement(client, resource, scriptContent, dryRun) {
     source: scriptContent,
   };
 
+  const name = resource.name || current.data.attributes.name;
   console.log(`   📤 Updating Data Element (name: ${name})...`);
   await client.updateDataElement({
     id: resourceId,
@@ -140,11 +140,10 @@ async function deployToDataElement(client, resource, scriptContent, dryRun) {
 
 // Deploy to Rule Component (action/condition)
 async function deployToRuleComponent(client, resource, scriptContent, dryRun) {
-  const { ruleComponentId, script } = resource;
-  const name = `${script}.js`;
+  const { ruleComponentId } = resource;
 
   if (dryRun) {
-    console.log(`   🔍 DRY RUN - Would update Rule Component: ${ruleComponentId} (name: ${name})`);
+    console.log(`   🔍 DRY RUN - Would update Rule Component: ${ruleComponentId}`);
     return { success: true, dryRun: true };
   }
 
@@ -161,6 +160,7 @@ async function deployToRuleComponent(client, resource, scriptContent, dryRun) {
     source: scriptContent,
   };
 
+  const name = resource.name || current.data.attributes.name;
   console.log(`   📤 Updating Rule Component (name: ${name})...`);
   await client.updateRuleComponent({
     id: ruleComponentId,

@@ -262,6 +262,11 @@ function isArray(value) {
 var DEFAULT_COOKIE_KEYS = ["partner_data", "partner_info"];
 var ATTENDEE_STORAGE_KEY = "attendeaseMember";
 var EXCHANGE_SESSION_STORAGE_KEY = "adobeid_ims_profile/exchangeweb2/false/AdobeID,additional_info.ownerOrg,additional_info.projectedProductContext,additional_info.roles,adobeio.appregistry.read,adobeio_api,ee.GROUP_ADPEXG,gnav,isv-installation-service.read,isv-installation-service.write,openid,pps.read,read_organizations,service_principals.read,service_principals.write,unified_dev_portal";
+var DEVELOPER_SESSION_STORAGE_KEY = "adobeid_ims_profile/adp-dd-web/false/AdobeID,additional_info.projectedProductContext,additional_info.roles,adobeio.appregistry.read,adobeio_api,gnav,openid,read_organizations,read_pc.dma_bullseye,session,uds_read,uds_write";
+var IMS_PROFILE_SESSION_STORAGE_KEYS = [
+  EXCHANGE_SESSION_STORAGE_KEY,
+  DEVELOPER_SESSION_STORAGE_KEY
+];
 
 // src/utils/storage.ts
 function getStorageItem(key) {
@@ -280,6 +285,16 @@ function getStorageItem(key) {
 var PROPERTIES_TO_REMOVE = ["latestAgreementAcceptedVersion"];
 var MAGE_CACHE_STORAGE_KEY = "mage-cache-storage";
 var SESSION_STORAGE_FIELDS = ["email", "first_name", "last_name"];
+var BOOLEAN_FIELDS = ["isAdmin", "primaryContact", "latestAgreementAccepted"];
+function coerceBooleanFields(data) {
+  const result = __spreadValues({}, data);
+  BOOLEAN_FIELDS.forEach((field) => {
+    if (typeof result[field] === "string") {
+      result[field] = result[field] === "true";
+    }
+  });
+  return result;
+}
 function extractFromCookie(key, logger) {
   return extractData({
     source: () => getCookie(key),
@@ -322,7 +337,10 @@ function extractPartnerDataScript(testMode = false, cookieKeys = DEFAULT_COOKIE_
       }
     },
     (logger) => {
-      const sessionData = extractFromSessionStorage(EXCHANGE_SESSION_STORAGE_KEY, logger);
+      const sessionData = IMS_PROFILE_SESSION_STORAGE_KEYS.reduce(
+        (found, key) => found != null ? found : extractFromSessionStorage(key, logger),
+        null
+      );
       const mergedData = cookieKeys.reduce(
         (acc, key) => mergeNonNull(acc, extractFromCookie(key, logger)),
         mergeNonNull(sessionData)
@@ -338,8 +356,9 @@ function extractPartnerDataScript(testMode = false, cookieKeys = DEFAULT_COOKIE_
         logger.log("No partner data found in cookies, session storage, or localStorage");
         return null;
       }
-      logger.log("Found partner data", mergedData);
-      return mergedData;
+      const finalData = coerceBooleanFields(mergedData);
+      logger.log("Found partner data", finalData);
+      return finalData;
     }
   );
 }
@@ -364,16 +383,6 @@ function getTextContent(element) {
     return "";
   }
   return ((_a = element.textContent) == null ? void 0 : _a.trim()) || "";
-}
-function queryShadow(element, selector) {
-  if (!element) {
-    return null;
-  }
-  const { shadowRoot } = element;
-  if (!shadowRoot) {
-    return null;
-  }
-  return shadowRoot.querySelector(selector);
 }
 function findInComposedPath(event, predicate) {
   const path = event.composedPath();
@@ -433,6 +442,50 @@ function shouldProcessEventType(eventType, skipTypes, logger) {
     return false;
   }
   return true;
+}
+
+// src/utils/publisherDataCache.ts
+var CACHE_KEY = "_aep_publisherCache";
+var TTL_MS = 30 * 60 * 1e3;
+function readMap() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+function writeMap(map) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(map));
+  } catch (e) {
+  }
+}
+function prune(map) {
+  const cutoff = Date.now() - TTL_MS;
+  const fresh = {};
+  Object.entries(map).forEach(([k, v]) => {
+    if (v && typeof v.ts === "number" && v.ts >= cutoff) {
+      fresh[k] = v;
+    }
+  });
+  return fresh;
+}
+function writePublisherCache(path, data) {
+  if (!path || !data) return;
+  const map = prune(readMap());
+  map[path] = { data, ts: Date.now() };
+  writeMap(map);
+}
+function readPublisherCache(path) {
+  if (!path) return null;
+  const map = readMap();
+  const entry = map[path];
+  if (!entry) return null;
+  if (Date.now() - entry.ts > TTL_MS) return null;
+  return entry.data;
 }
 
 // src/utils/url.ts
@@ -580,44 +633,112 @@ var PUBLISHER_URL_STRUCTURE = createPathStructure("nested-resource", {
   resourceType: "publisher",
   minSegments: 4
 });
-function extractPublisherId(href, logger) {
-  const publisherId = extractAndValidate(href, PUBLISHER_URL_STRUCTURE, "id", isValidPublisherId);
+var PUBLISHER_ELEMENT_SELECTOR = 'a[href^="/publisher/"], [to^="/publisher/"]';
+function getPublisherUrl(el) {
+  return el.getAttribute("href") || el.getAttribute("to") || "";
+}
+function extractPublisherId(url, logger) {
+  const publisherId = extractAndValidate(url, PUBLISHER_URL_STRUCTURE, "id", isValidPublisherId);
   if (!publisherId) {
-    logger.log("Invalid or missing publisher ID in URL", href);
+    logger.log("Invalid or missing publisher ID in URL", url);
     return null;
   }
   return publisherId;
 }
 var UI_TEXT_PATTERNS = ["view all", "see all", "show more", "see more", "load more"];
-function getPublisherNameFromLink(link) {
-  const text = (link.textContent || "").trim();
+var PARTNER_LEVELS = ["platinum", "gold", "silver"];
+var INVISIBLE_CHARS = /[\u200B-\u200D\uFEFF]/g;
+function getPublisherNameFromHeading(logger, root) {
+  var _a;
+  const headings = (root != null ? root : document).querySelectorAll("h4");
+  for (let i = 0; i < headings.length; i += 1) {
+    if (((_a = headings[i].textContent) == null ? void 0 : _a.trim()) === "Publisher") {
+      const sibling = headings[i].nextElementSibling;
+      const text = ((sibling == null ? void 0 : sibling.textContent) || "").replace(INVISIBLE_CHARS, "").trim();
+      if (text) {
+        logger.log("Found publisher name via heading", text);
+        return text;
+      }
+    }
+  }
+  return "";
+}
+function getPublisherNameFromElement(el) {
+  const text = (el.textContent || "").trim();
   if (!text) return "";
   if (UI_TEXT_PATTERNS.includes(text.toLowerCase())) return "";
   return text;
 }
-function extractPublisherName(links, logger) {
+function extractPublisherName(elements, logger, root) {
   var _a, _b;
-  const byTestId = document.querySelector('[data-testid="publisherName-display"]');
+  const byTestId = (root != null ? root : document).querySelector(
+    '[data-testid="publisherName-display"]'
+  );
   if ((_a = byTestId == null ? void 0 : byTestId.textContent) == null ? void 0 : _a.trim()) {
     logger.log("Found publisher name via data-testid", byTestId.textContent.trim());
     return byTestId.textContent.trim();
   }
-  const byLaunchId = document.querySelector('[data-launchid="Publisher"]');
+  const byLaunchId = (root != null ? root : document).querySelector('[data-launchid="Publisher"]');
   if ((_b = byLaunchId == null ? void 0 : byLaunchId.textContent) == null ? void 0 : _b.trim()) {
     logger.log("Found publisher name via data-launchid", byLaunchId.textContent.trim());
     return byLaunchId.textContent.trim();
   }
-  for (let i = 0; i < links.length; i += 1) {
-    const name = getPublisherNameFromLink(links[i]);
+  for (let i = 0; i < elements.length; i += 1) {
+    const name = getPublisherNameFromElement(elements[i]);
     if (name) {
-      logger.log("Found publisher name via link text", name);
+      logger.log("Found publisher name via element text", name);
       return name;
     }
   }
   logger.log("No publisher name found in DOM");
   return "";
 }
-function extractPublisherDataScript(testMode = false) {
+function extractPartnerLevel(elements, logger) {
+  for (let i = 0; i < elements.length; i += 1) {
+    const img = elements[i].querySelector("img");
+    if (img) {
+      const alt = (img.getAttribute("alt") || "").toLowerCase();
+      if (alt) {
+        const levelFromAlt = PARTNER_LEVELS.find((level) => alt.includes(level));
+        if (levelFromAlt) {
+          logger.log("Found partner level via alt text", levelFromAlt);
+          return levelFromAlt;
+        }
+      }
+      const src = (img.getAttribute("src") || "").toLowerCase();
+      if (src) {
+        const levelFromSrc = PARTNER_LEVELS.find((level) => src.includes(level));
+        if (levelFromSrc) {
+          logger.log("Found partner level via src URL", levelFromSrc);
+          return levelFromSrc;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < elements.length; i += 1) {
+    const card = elements[i].closest('[role="region"]');
+    if (card) {
+      const imgs = card.querySelectorAll("img");
+      for (let j = 0; j < imgs.length; j += 1) {
+        const alt = (imgs[j].getAttribute("alt") || "").toLowerCase();
+        const levelFromAlt = PARTNER_LEVELS.find((level) => alt.includes(level));
+        if (levelFromAlt) {
+          logger.log("Found partner level via card ancestor img alt text", levelFromAlt);
+          return levelFromAlt;
+        }
+        const src = (imgs[j].getAttribute("src") || "").toLowerCase();
+        const levelFromSrc = PARTNER_LEVELS.find((level) => src.includes(level));
+        if (levelFromSrc) {
+          logger.log("Found partner level via card ancestor img src", levelFromSrc);
+          return levelFromSrc;
+        }
+      }
+    }
+  }
+  logger.log("No partner level found in publisher elements");
+  return "";
+}
+function extractPublisherDataScript(root, testMode = false) {
   return executeScript(
     {
       scriptName: "Publisher Data",
@@ -629,30 +750,176 @@ function extractPublisherDataScript(testMode = false) {
       }
     },
     (logger) => {
-      logger.log("Searching for publisher links in DOM");
-      const links = document.querySelectorAll('a[href^="/publisher/"]');
-      logger.log(`Found ${links.length} publisher links`);
+      logger.log("Searching for publisher elements in DOM");
+      const elements = (root != null ? root : document).querySelectorAll(PUBLISHER_ELEMENT_SELECTOR);
+      logger.log(`Found ${elements.length} publisher elements`);
       let publisherId = null;
-      for (let i = 0; i < links.length; i += 1) {
-        const href = links[i].getAttribute("href");
-        if (href) {
-          publisherId = extractPublisherId(href, logger);
+      for (let i = 0; i < elements.length; i += 1) {
+        const url = getPublisherUrl(elements[i]);
+        if (url) {
+          publisherId = extractPublisherId(url, logger);
           if (publisherId) break;
         }
       }
       if (!publisherId) {
-        logger.log("No valid publisher link found in DOM");
+        logger.log("No valid publisher element found \u2014 trying heading fallback");
+        const headingName = getPublisherNameFromHeading(logger, root);
+        if (headingName) {
+          const fallbackData = {
+            publisherID: "",
+            description: headingName,
+            partnerLevel: ""
+          };
+          logger.log("Found publisher data via heading fallback", fallbackData);
+          return fallbackData;
+        }
+        logger.log("No publisher data could be extracted");
         return null;
       }
-      const description = extractPublisherName(links, logger);
+      const description = extractPublisherName(elements, logger, root);
+      const partnerLevel = extractPartnerLevel(elements, logger);
       const publisherData = {
         publisherID: publisherId,
-        description
+        description,
+        partnerLevel
       };
       logger.log("Found valid publisher data", publisherData);
       return publisherData;
     }
   );
+}
+
+// src/scripts/data/extractListingData.ts
+var APP_ID_PATH_INDEX = 3;
+var APP_TYPE_PATH_INDEX = 2;
+var APPS_PATH_PREFIX = "/apps/";
+var APP_ID_REGEX = /^[a-zA-Z0-9]+$/;
+var EXCLUDED_APP_TYPES = /* @__PURE__ */ new Set(["cc", "browse", "integrations"]);
+function extractAppIdFromPath(path) {
+  if (!path || !path.startsWith(APPS_PATH_PREFIX)) return null;
+  const segments = path.split("/");
+  const type = segments[APP_TYPE_PATH_INDEX];
+  const appId = segments[APP_ID_PATH_INDEX];
+  if (!appId || !APP_ID_REGEX.test(appId) || EXCLUDED_APP_TYPES.has(type)) return null;
+  return appId;
+}
+function extractFirstProductFromCard(cardRoot) {
+  var _a;
+  const footer = cardRoot.querySelector('[data-testid="app-card-footer"]');
+  if (!footer) return "";
+  const supportedItemBtn = footer.querySelector('button[aria-label="supported item"]');
+  if (supportedItemBtn) {
+    const productSpan = supportedItemBtn.nextElementSibling;
+    if (productSpan) {
+      for (let i = 0; i < productSpan.childNodes.length; i += 1) {
+        const node = productSpan.childNodes[i];
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = (_a = node.textContent) == null ? void 0 : _a.trim();
+          if (text) return text;
+        }
+      }
+    }
+  }
+  return Array.from(footer.querySelectorAll("span")).reduce((found, span) => {
+    if (found) return found;
+    return Array.from(span.childNodes).reduce((inner, node) => {
+      var _a2, _b;
+      if (inner) return inner;
+      if (node.nodeType === Node.TEXT_NODE) return (_b = (_a2 = node.textContent) == null ? void 0 : _a2.trim()) != null ? _b : "";
+      return "";
+    }, "");
+  }, "");
+}
+function extractListingDataFromCard(cardRoot, logger) {
+  var _a, _b;
+  if (!cardRoot) {
+    logger.log("No card root provided, skipping card extraction");
+    return null;
+  }
+  const appLink = cardRoot.querySelector('a[data-launchid][href^="/apps/"]');
+  if (!appLink) {
+    logger.log("No app link found in card root");
+    return null;
+  }
+  const appName = getTextContent(appLink);
+  const appId = (_b = extractAppIdFromPath((_a = appLink.getAttribute("href")) != null ? _a : "")) != null ? _b : "";
+  logger.log("Extracted app name and ID from card", { appName, appId });
+  const publisherLink = cardRoot.querySelector(
+    'a[data-launchid][href^="/publisher/"]'
+  );
+  const publisherName = getTextContent(publisherLink);
+  logger.log("Extracted publisher name from card", publisherName);
+  const firstProduct = extractFirstProductFromCard(cardRoot);
+  logger.log("Extracted first product from card", firstProduct);
+  const listingData = { appName, publisherName, appId, firstProduct };
+  logger.log("Extracted listing data from card", listingData);
+  return listingData;
+}
+function extractListingDataFromDetailPage(logger) {
+  var _a, _b;
+  const appId = extractAppIdFromPath(window.location.pathname);
+  if (!appId) {
+    logger.log("Not on a detail page (no app ID in URL), skipping detail extraction");
+    return null;
+  }
+  const h3 = document.querySelector('[data-testid="app-details-header-flex"] h3');
+  const appName = getTextContent(h3);
+  logger.log("Extracted app name from h3", appName);
+  const publisherEl = document.querySelector('[data-testid="publisherName-display"]');
+  const publisherName = getTextContent(publisherEl);
+  logger.log("Extracted publisher name from detail DOM", publisherName);
+  const productDisplay = document.querySelector(
+    '[data-testid="supportedProduct-display"]'
+  );
+  const firstProduct = (_b = ((_a = getTextContent(productDisplay)) != null ? _a : "").split(",").map((s) => s.trim()).find(Boolean)) != null ? _b : "";
+  logger.log("Extracted first product from detail DOM", firstProduct);
+  const listingData = { appName, publisherName, appId, firstProduct };
+  logger.log("Extracted listing data from detail page", listingData);
+  return listingData;
+}
+
+// src/utils/listingDataCache.ts
+var CACHE_KEY2 = "_aep_listingCache";
+var TTL_MS2 = 30 * 60 * 1e3;
+function readMap2() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY2);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+function writeMap2(map) {
+  try {
+    localStorage.setItem(CACHE_KEY2, JSON.stringify(map));
+  } catch (e) {
+  }
+}
+function prune2(map) {
+  const cutoff = Date.now() - TTL_MS2;
+  const fresh = {};
+  Object.entries(map).forEach(([k, v]) => {
+    if (v && typeof v.ts === "number" && v.ts >= cutoff) {
+      fresh[k] = v;
+    }
+  });
+  return fresh;
+}
+function writeListingCache(path, data) {
+  if (!path || !data) return;
+  const map = prune2(readMap2());
+  map[path] = { data, ts: Date.now() };
+  writeMap2(map);
+}
+function readListingCache(path) {
+  if (!path) return null;
+  const map = readMap2();
+  const entry = map[path];
+  if (!entry) return null;
+  if (Date.now() - entry.ts > TTL_MS2) return null;
+  return entry.data;
 }
 
 // src/scripts/callbacks/customDataCollectionOnBeforeEventSend.ts
@@ -689,8 +956,7 @@ function extractWrapperContext(wrapper, logger) {
     logger.warn("Wrapper has no parent element, sectionID will be empty");
   }
   const sectionID = getAttribute(wrapper.parentElement, ATTRIBUTES.DAA_LH);
-  const { shadowRoot } = wrapper;
-  const partnerCardsElement = shadowRoot == null ? void 0 : shadowRoot.querySelector(SELECTORS.PARTNER_CARDS);
+  const partnerCardsElement = wrapper.querySelector(SELECTORS.PARTNER_CARDS);
   const filterContext = getAttribute(partnerCardsElement, ATTRIBUTES.DAA_LH);
   if (!sectionID) {
     logger.warn("Wrapper missing sectionID (parent daa-lh attribute)");
@@ -708,16 +974,16 @@ function extractCardMetadata(cardElement) {
   };
 }
 function extractCardTitle(cardElement, logger) {
-  const cardTitleElement = queryShadow(cardElement, SELECTORS.CARD_TITLE);
+  const cardTitleElement = cardElement.querySelector(SELECTORS.CARD_TITLE);
   const cardTitle = getTextContent(cardTitleElement);
   if (!cardTitle) {
-    logger.error("Card title not found in shadow DOM");
+    logger.error("Card title not found in light DOM");
     return null;
   }
   return cardTitle;
 }
 function extractCtaText(cardElement) {
-  const firstLink = queryShadow(cardElement, SELECTORS.FIRST_LINK);
+  const firstLink = cardElement.querySelector(SELECTORS.FIRST_LINK);
   return getAttribute(firstLink, ATTRIBUTES.DAA_LL);
 }
 function extractLinkDaaLl(event, logger) {
@@ -726,10 +992,10 @@ function extractLinkDaaLl(event, logger) {
     logger.log("No event provided, returning empty string");
     return "";
   }
-  const isLink = createElementMatcher("a");
-  const linkElement = findInComposedPath(event, isLink);
-  logger.log("Found link element", linkElement);
-  const daaLlValue = getAttribute(linkElement, ATTRIBUTES.DAA_LL);
+  const hasDaaLl = (el) => !!el.getAttribute(ATTRIBUTES.DAA_LL);
+  const labelSource = findInComposedPath(event, hasDaaLl);
+  logger.log("Found daa-ll source element", labelSource);
+  const daaLlValue = getAttribute(labelSource, ATTRIBUTES.DAA_LL);
   logger.log("daa-ll value", daaLlValue);
   return daaLlValue;
 }
@@ -919,7 +1185,7 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       }
     },
     (logger) => {
-      var _a;
+      var _a, _b, _c, _d;
       logEventInfo(event, logger);
       const pageName = document.title;
       logger.log("Extracted page name", pageName);
@@ -927,17 +1193,62 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
         setNestedValue(content, "xdm.web.webPageDetails.name", pageName, true);
         setNestedValue(content, "xdm.web.webPageDetails.viewName", pageName, true);
       }
-      if (!shouldProcessEventType((_a = content.xdm) == null ? void 0 : _a.eventType, ["web.webpagedetails.pageViews"], logger)) {
+      const cardRoot = event ? (_b = (_a = event.target) == null ? void 0 : _a.closest('[role="region"]')) != null ? _b : void 0 : void 0;
+      const isLink = createElementMatcher("a");
+      const clickedLink = event ? findInComposedPath(event, isLink) : null;
+      const appPath = clickedLink ? getAttribute(clickedLink, "href") : window.location.pathname;
+      const partnerData = extractPartnerDataScript(testMode, cookieKeys);
+      logger.log("Extracted partner data from cookie", partnerData);
+      if (!shouldProcessEventType((_c = content.xdm) == null ? void 0 : _c.eventType, ["web.webpagedetails.pageViews"], logger)) {
+        const listingData2 = (_d = readListingCache(window.location.pathname)) != null ? _d : extractListingDataFromDetailPage(logger);
+        logger.log("Extracted listing data", listingData2);
+        setNestedValue(
+          content,
+          "xdm._adobepartners",
+          mergeNonNull(
+            { partnerData },
+            conditionalProperties(listingData2 !== null, { listingData: listingData2 })
+          ),
+          true
+        );
         return content;
       }
       const imsData = extractImsDataScript(testMode);
       logger.log("Extracted IMS data from localStorage", imsData);
-      const partnerData = extractPartnerDataScript(testMode, cookieKeys);
-      logger.log("Extracted partner data from cookie", partnerData);
-      const publisherData = extractPublisherDataScript(testMode);
-      logger.log("Extracted publisher data from localStorage", publisherData);
+      let publisherData = extractPublisherDataScript(cardRoot, testMode);
+      if (publisherData) {
+        const writeKey = clickedLink ? (() => {
+          try {
+            return new URL(appPath, window.location.origin).pathname;
+          } catch (e) {
+            return window.location.pathname;
+          }
+        })() : window.location.pathname;
+        writePublisherCache(writeKey, publisherData);
+        logger.log("Cached publisher data for later events", { writeKey, publisherData });
+      } else {
+        const cached = readPublisherCache(window.location.pathname);
+        if (cached) {
+          publisherData = cached;
+          logger.log("Using cached publisher data from localStorage", publisherData);
+        }
+      }
+      logger.log("Extracted publisher data", publisherData);
+      const listingData = extractListingDataFromCard(cardRoot != null ? cardRoot : null, logger);
+      if (listingData) {
+        const writeKey = clickedLink ? (() => {
+          try {
+            return new URL(appPath, window.location.origin).pathname;
+          } catch (e) {
+            return window.location.pathname;
+          }
+        })() : window.location.pathname;
+        writeListingCache(writeKey, listingData);
+        logger.log("Cached listing data for later page view", { writeKey, listingData });
+      }
+      logger.log("Extracted listing data", listingData);
       const cardCollection = extractCardCollectionFromEvent(event, logger);
-      const linkClickLabel = extractLinkDaaLl(event, logger);
+      const linkClickLabel = extractLinkDaaLl(event, logger) || content.linkName || "";
       if (linkClickLabel) {
         logger.log("Extracted link daa-ll", linkClickLabel);
       }
@@ -960,7 +1271,8 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
           conditionalProperties(attendeeData !== null, { attendeeData }),
           conditionalProperties(publisherData !== null, {
             publisherData
-          })
+          }),
+          conditionalProperties(listingData !== null, { listingData })
         ),
         true
       );

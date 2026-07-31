@@ -18,6 +18,7 @@ yarn-error.log*
 .env
 .env.local
 .env.*.local
+deploy-config.json
 
 # IDE/Editor directories
 .vscode/
@@ -26,6 +27,8 @@ yarn-error.log*
 *.swo
 *~
 .DS_Store
+.claude/
+docs/
 
 # OS files
 Thumbs.db

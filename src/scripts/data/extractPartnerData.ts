@@ -13,7 +13,7 @@ import { extractData, parseJsonObject } from '../../utils/extraction.js';
 import { getCookie, parseJsonCookie } from '../../utils/cookie.js';
 import removeProperties, { mergeNonNull, pickFields } from '../../utils/object.js';
 import { hasProperty } from '../../utils/validation.js';
-import { DEFAULT_COOKIE_KEYS, EXCHANGE_SESSION_STORAGE_KEY } from '../../utils/constants.js';
+import { DEFAULT_COOKIE_KEYS, IMS_PROFILE_SESSION_STORAGE_KEYS } from '../../utils/constants.js';
 import { getStorageItem } from '../../utils/storage.js';
 import type { Logger } from '../../utils/logger.js';
 
@@ -21,6 +21,23 @@ import type { Logger } from '../../utils/logger.js';
 const PROPERTIES_TO_REMOVE = ['latestAgreementAcceptedVersion'];
 const MAGE_CACHE_STORAGE_KEY = 'mage-cache-storage';
 const SESSION_STORAGE_FIELDS: readonly string[] = ['email', 'first_name', 'last_name'];
+
+// Schema-boolean fields in partnerData that cookies may deliver as string "true"/"false"
+const BOOLEAN_FIELDS: readonly string[] = ['isAdmin', 'primaryContact', 'latestAgreementAccepted'];
+
+/**
+ * Coerces string "true"/"false" values to actual booleans for known boolean fields.
+ * The DXP cookie payload sometimes serializes booleans as strings.
+ */
+function coerceBooleanFields(data: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...data };
+  BOOLEAN_FIELDS.forEach((field) => {
+    if (typeof result[field] === 'string') {
+      result[field] = result[field] === 'true';
+    }
+  });
+  return result;
+}
 
 /**
  * Extracts and cleans partner data from a cookie
@@ -84,7 +101,11 @@ export function extractPartnerDataScript(
       },
     },
     (logger) => {
-      const sessionData = extractFromSessionStorage(EXCHANGE_SESSION_STORAGE_KEY, logger);
+      // Try each IMS profile session storage key, use the first match
+      const sessionData = IMS_PROFILE_SESSION_STORAGE_KEYS.reduce<Record<string, unknown> | null>(
+        (found, key) => found ?? extractFromSessionStorage(key, logger),
+        null
+      );
 
       const mergedData = cookieKeys.reduce(
         (acc, key) => mergeNonNull(acc, extractFromCookie(key, logger)),
@@ -104,8 +125,9 @@ export function extractPartnerDataScript(
         return null;
       }
 
-      logger.log('Found partner data', mergedData);
-      return mergedData;
+      const finalData = coerceBooleanFields(mergedData);
+      logger.log('Found partner data', finalData);
+      return finalData;
     }
   );
 }

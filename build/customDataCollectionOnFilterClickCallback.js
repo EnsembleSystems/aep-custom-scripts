@@ -128,8 +128,14 @@ function isMeaningfulClickEvent(content, logger) {
     return true;
   }
   if ((linkRegion == null ? void 0 : linkRegion.toLowerCase()) === "main") {
-    logger == null ? void 0 : logger.log(`Ghost click detected \u2014 linkRegion is "${linkRegion}", ignoring`);
-    return false;
+    const el = content.clickedElement;
+    const isAnchorOrButton = el instanceof Element && (el.tagName === "A" || el.tagName === "BUTTON" || !!el.closest("a, button"));
+    if (!isAnchorOrButton) {
+      logger == null ? void 0 : logger.log(
+        `Ghost click detected \u2014 linkRegion is "${linkRegion}" and clicked element is not an anchor or button, ignoring`
+      );
+      return false;
+    }
   }
   return true;
 }
@@ -145,7 +151,33 @@ function isValidUserEvent(event, logger) {
   return true;
 }
 
+// src/utils/dom.ts
+function findInComposedPath(event, predicate) {
+  const path = event.composedPath();
+  const element = path.find((item) => item instanceof Element && predicate(item));
+  return element || null;
+}
+
+// src/utils/globalState.ts
+function ensurePartnerNamespace() {
+  if (!window._adobePartners) {
+    window._adobePartners = {};
+  }
+  return window._adobePartners;
+}
+function getPartnerStateByKey(key) {
+  var _a;
+  return (_a = window._adobePartners) == null ? void 0 : _a[key];
+}
+function setPartnerStateByKey(key, value) {
+  const ns = ensurePartnerNamespace();
+  ns[key] = value;
+}
+
 // src/scripts/callbacks/customDataCollectionOnFilterClickCallback.ts
+var DAA_LL = "daa-ll";
+var LAST_LINK_CLICK_STATE_KEY = "lastLinkClick";
+var DUPLICATE_CLICK_WINDOW_MS = 500;
 function customDataCollectionOnFilterClickCallbackScript(content, event, testMode = false) {
   return executeScript(
     {
@@ -171,6 +203,24 @@ function customDataCollectionOnFilterClickCallbackScript(content, event, testMod
           isTrusted: event.isTrusted,
           type: event.type
         });
+        if (!content.linkName) {
+          const labelSource = findInComposedPath(event, (el) => !!el.getAttribute(DAA_LL));
+          if (labelSource) {
+            content.linkName = labelSource.getAttribute(DAA_LL) || "";
+            logger.log("Recovered linkName from composed path daa-ll", content.linkName);
+          }
+        }
+        const clickKey = `${content.linkUrl}|${content.linkName}`;
+        const lastClick = getPartnerStateByKey(LAST_LINK_CLICK_STATE_KEY);
+        const now = Date.now();
+        if (lastClick && lastClick.key === clickKey && now - lastClick.ts < DUPLICATE_CLICK_WINDOW_MS) {
+          logger.log("Duplicate link click suppressed within dedup window", {
+            clickKey,
+            elapsed: now - lastClick.ts
+          });
+          return false;
+        }
+        setPartnerStateByKey(LAST_LINK_CLICK_STATE_KEY, { key: clickKey, ts: now });
         if (testMode) {
           logger.testResult({
             shouldProcess: true,

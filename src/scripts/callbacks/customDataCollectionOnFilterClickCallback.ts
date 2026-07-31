@@ -26,7 +26,13 @@
 
 import { executeScript } from '../../utils/script';
 import logEventInfo, { isMeaningfulClickEvent, isValidUserEvent } from '../../utils/events';
+import { findInComposedPath } from '../../utils/dom';
+import { getPartnerStateByKey, setPartnerStateByKey } from '../../utils/globalState';
 import type { LaunchEventContent } from '../../types';
+
+const DAA_LL = 'daa-ll';
+const LAST_LINK_CLICK_STATE_KEY = 'lastLinkClick';
+const DUPLICATE_CLICK_WINDOW_MS = 500;
 
 /**
  * Filters click events to allow only genuine user interactions
@@ -86,6 +92,38 @@ export default function customDataCollectionOnFilterClickCallbackScript(
           isTrusted: event.isTrusted,
           type: event.type,
         });
+
+        // Recover linkName for shadow DOM components (e.g. sp-action-button) where
+        // the actual click target is an inner aria-hidden anchor with no daa-ll.
+        // Without a non-empty linkName, Alloy skips sendEvent entirely.
+        if (!content.linkName) {
+          const labelSource = findInComposedPath(event, (el) => !!el.getAttribute(DAA_LL));
+          if (labelSource) {
+            content.linkName = labelSource.getAttribute(DAA_LL) || '';
+            logger.log('Recovered linkName from composed path daa-ll', content.linkName);
+          }
+        }
+
+        // Deduplicate: sp-action-button fires two trusted click events per user click
+        // (shadow DOM anchor + component handler). Drop the second if it arrives within
+        // the dedup window for the same URL + name combination.
+        const clickKey = `${content.linkUrl}|${content.linkName}`;
+        const lastClick = getPartnerStateByKey(LAST_LINK_CLICK_STATE_KEY) as
+          | { key: string; ts: number }
+          | undefined;
+        const now = Date.now();
+        if (
+          lastClick &&
+          lastClick.key === clickKey &&
+          now - lastClick.ts < DUPLICATE_CLICK_WINDOW_MS
+        ) {
+          logger.log('Duplicate link click suppressed within dedup window', {
+            clickKey,
+            elapsed: now - lastClick.ts,
+          });
+          return false;
+        }
+        setPartnerStateByKey(LAST_LINK_CLICK_STATE_KEY, { key: clickKey, ts: now });
 
         if (testMode) {
           logger.testResult({

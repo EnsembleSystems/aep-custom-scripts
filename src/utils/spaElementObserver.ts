@@ -33,6 +33,14 @@ export interface ElementMonitorConfig {
   selector: string;
 
   /**
+   * Optional custom finder. When provided, takes precedence over `selector`
+   * for locating the target element. Useful when the match cannot be
+   * expressed in pure CSS (e.g. an h4 whose text is "Publisher" — CSS has
+   * no `:contains()`). The selector is still used in log messages.
+   */
+  findElement?: (root: ParentNode) => Element | null;
+
+  /**
    * Key in window._adobePartners where the extracted string value is stored
    * after the element is found. The paired tracker script reads this key.
    */
@@ -192,9 +200,11 @@ export function installElementObserver(
   const isValid = config.isValidValue ?? DEFAULT_IS_VALID;
   const watchBody = config.watchBody ?? false;
   const disconnectAfterFirst = config.disconnectAfterFirst ?? true;
+  const findEl = (): Element | null =>
+    config.findElement ? config.findElement(document) : document.querySelector(config.selector);
 
   // ── Step 1: Check if element already has a valid value at install time ──────
-  const existingEl = document.querySelector(config.selector);
+  const existingEl = findEl();
   if (existingEl) {
     const existingValue = extract(existingEl);
     if (isValid(existingValue)) {
@@ -210,7 +220,7 @@ export function installElementObserver(
 
   // ── Step 2: Install MutationObserver ────────────────────────────────────────
   const observer = new MutationObserver(() => {
-    const el = document.querySelector(config.selector);
+    const el = findEl();
     if (!el) return;
 
     const value = extract(el);
