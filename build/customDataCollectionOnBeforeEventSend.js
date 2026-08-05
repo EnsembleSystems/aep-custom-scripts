@@ -878,6 +878,45 @@ function extractListingDataFromDetailPage(logger) {
   return listingData;
 }
 
+// src/scripts/data/extractDirectoryListingId.ts
+var LISTING_ID_SELECTOR = "[listing-id]";
+var LISTING_CARD_SELECTOR = ".cmp-listing-card";
+function extractDirectoryListingIdFromCard(cardRoot, logger) {
+  if (!cardRoot) {
+    logger.log("No directory card root provided, skipping card extraction");
+    return null;
+  }
+  const listingIdEl = cardRoot.querySelector(LISTING_ID_SELECTOR);
+  const listingId = getAttribute(listingIdEl, "listing-id");
+  if (!listingId) {
+    logger.log("No listing-id found in directory card root");
+    return null;
+  }
+  logger.log("Extracted directory listing ID from card", listingId);
+  return listingId;
+}
+function extractDirectoryListingIdFromPage(logger) {
+  const listingIdEls = document.querySelectorAll(LISTING_ID_SELECTOR);
+  if (listingIdEls.length !== 1) {
+    logger.log(
+      `Expected exactly 1 listing-id element for detail page, found ${listingIdEls.length}`
+    );
+    return null;
+  }
+  const listingIdEl = listingIdEls[0];
+  if (listingIdEl.closest(LISTING_CARD_SELECTOR)) {
+    logger.log("Found listing-id is inside a directory card, not a detail page");
+    return null;
+  }
+  const listingId = getAttribute(listingIdEl, "listing-id");
+  if (!listingId) {
+    logger.log("No listing-id value found on detail page element");
+    return null;
+  }
+  logger.log("Extracted directory listing ID from detail page", listingId);
+  return listingId;
+}
+
 // src/utils/listingDataCache.ts
 var CACHE_KEY2 = "_aep_listingCache";
 var TTL_MS2 = 30 * 60 * 1e3;
@@ -1185,7 +1224,7 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
       }
     },
     (logger) => {
-      var _a, _b, _c, _d;
+      var _a, _b, _c, _d, _e, _f;
       logEventInfo(event, logger);
       const pageName = document.title;
       logger.log("Extracted page name", pageName);
@@ -1194,20 +1233,24 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
         setNestedValue(content, "xdm.web.webPageDetails.viewName", pageName, true);
       }
       const cardRoot = event ? (_b = (_a = event.target) == null ? void 0 : _a.closest('[role="region"]')) != null ? _b : void 0 : void 0;
+      const directoryCardRoot = event ? (_d = (_c = event.target) == null ? void 0 : _c.closest('[data-testid="cmp-listing-card"]')) != null ? _d : void 0 : void 0;
       const isLink = createElementMatcher("a");
       const clickedLink = event ? findInComposedPath(event, isLink) : null;
       const appPath = clickedLink ? getAttribute(clickedLink, "href") : window.location.pathname;
       const partnerData = extractPartnerDataScript(testMode, cookieKeys);
       logger.log("Extracted partner data from cookie", partnerData);
-      if (!shouldProcessEventType((_c = content.xdm) == null ? void 0 : _c.eventType, ["web.webpagedetails.pageViews"], logger)) {
-        const listingData2 = (_d = readListingCache(window.location.pathname)) != null ? _d : extractListingDataFromDetailPage(logger);
+      if (!shouldProcessEventType((_e = content.xdm) == null ? void 0 : _e.eventType, ["web.webpagedetails.pageViews"], logger)) {
+        const listingData2 = (_f = readListingCache(window.location.pathname)) != null ? _f : extractListingDataFromDetailPage(logger);
         logger.log("Extracted listing data", listingData2);
+        const directoryListingId2 = extractDirectoryListingIdFromPage(logger);
+        logger.log("Extracted directory listing ID", directoryListingId2);
         setNestedValue(
           content,
           "xdm._adobepartners",
           mergeNonNull(
             { partnerData },
-            conditionalProperties(listingData2 !== null, { listingData: listingData2 })
+            conditionalProperties(listingData2 !== null, { listingData: listingData2 }),
+            conditionalProperties(directoryListingId2 !== null, { directoryListingId: directoryListingId2 })
           ),
           true
         );
@@ -1247,6 +1290,8 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
         logger.log("Cached listing data for later page view", { writeKey, listingData });
       }
       logger.log("Extracted listing data", listingData);
+      const directoryListingId = extractDirectoryListingIdFromCard(directoryCardRoot, logger);
+      logger.log("Extracted directory listing ID", directoryListingId);
       const cardCollection = extractCardCollectionFromEvent(event, logger);
       const linkClickLabel = extractLinkDaaLl(event, logger) || content.linkName || "";
       if (linkClickLabel) {
@@ -1272,7 +1317,8 @@ function customDataCollectionOnBeforeEventSendScript(content, event, testMode = 
           conditionalProperties(publisherData !== null, {
             publisherData
           }),
-          conditionalProperties(listingData !== null, { listingData })
+          conditionalProperties(listingData !== null, { listingData }),
+          conditionalProperties(directoryListingId !== null, { directoryListingId })
         ),
         true
       );
