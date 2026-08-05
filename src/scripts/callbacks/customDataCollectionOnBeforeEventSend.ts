@@ -39,6 +39,10 @@ import {
   extractListingDataFromCard,
   extractListingDataFromDetailPage,
 } from '../data/extractListingData';
+import {
+  extractDirectoryListingIdFromCard,
+  extractDirectoryListingIdFromPage,
+} from '../data/extractDirectoryListingId';
 import { writeListingCache, readListingCache } from '../../utils/listingDataCache';
 
 // Constants for card metadata extraction
@@ -541,6 +545,10 @@ export default function customDataCollectionOnBeforeEventSendScript(
         ? ((event.target as Element)?.closest('[role="region"]') ?? undefined)
         : undefined;
 
+      const directoryCardRoot = event
+        ? ((event.target as Element)?.closest('[data-testid="cmp-listing-card"]') ?? undefined)
+        : undefined;
+
       const isLink = createElementMatcher('a');
       const clickedLink = event ? findInComposedPath(event, isLink) : null;
       const appPath = clickedLink ? getAttribute(clickedLink, 'href') : window.location.pathname;
@@ -558,12 +566,17 @@ export default function customDataCollectionOnBeforeEventSendScript(
         const listingData =
           readListingCache(window.location.pathname) ?? extractListingDataFromDetailPage(logger);
         logger.log('Extracted listing data', listingData);
+
+        const directoryListingId = extractDirectoryListingIdFromPage(logger);
+        logger.log('Extracted directory listing ID', directoryListingId);
+
         setNestedValue(
           content,
           'xdm._adobepartners',
           mergeNonNull(
             { partnerData: partnerData as Record<string, never> },
-            conditionalProperties(listingData !== null, { listingData })
+            conditionalProperties(listingData !== null, { listingData }),
+            conditionalProperties(directoryListingId !== null, { directoryListingId })
           ),
           true
         );
@@ -616,6 +629,9 @@ export default function customDataCollectionOnBeforeEventSendScript(
       }
       logger.log('Extracted listing data', listingData);
 
+      const directoryListingId = extractDirectoryListingIdFromCard(directoryCardRoot, logger);
+      logger.log('Extracted directory listing ID', directoryListingId);
+
       // Extract card collection context from event if available
       const cardCollection = extractCardCollectionFromEvent(event, logger);
 
@@ -650,7 +666,8 @@ export default function customDataCollectionOnBeforeEventSendScript(
           conditionalProperties(publisherData !== null, {
             publisherData: publisherData as unknown as Record<string, never>,
           }),
-          conditionalProperties(listingData !== null, { listingData })
+          conditionalProperties(listingData !== null, { listingData }),
+          conditionalProperties(directoryListingId !== null, { directoryListingId })
         ),
         true
       );
