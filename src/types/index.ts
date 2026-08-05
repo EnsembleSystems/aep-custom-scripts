@@ -99,6 +99,7 @@ export interface LaunchEventContent {
       eventData?: unknown;
       attendeeData?: unknown;
       listingData?: unknown;
+      directoryListingId?: string;
     };
     [key: string]: unknown;
   };
